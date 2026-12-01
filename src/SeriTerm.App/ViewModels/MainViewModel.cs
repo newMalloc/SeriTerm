@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Ports;
 using System.Text;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -838,7 +839,22 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
                     await writer.WriteLineAsync($"{line.Timestamp:HH:mm:ss.fff} [{line.DirectionText}] {line.Text}").ConfigureAwait(false);
             }).ConfigureAwait(true);
 
-            StatusDetail = $"已保存 {snapshot.Length:N0} 行到 {path}";
+            var savedMessage = $"已保存 {snapshot.Length:N0} 行到 {path}";
+            StatusDetail = savedMessage;
+            try
+            {
+                var owner = Application.Current?.MainWindow is { } window
+                    ? new WindowInteropHelper(window).Handle : IntPtr.Zero;
+                var (copied, error) = await ClipboardText.TrySetAsync(Path.GetFileName(path), owner);
+                if (!copied) _logger.LogWarning("复制已保存的文件名失败，Windows 错误码 {Error}", error);
+                if (StatusDetail == savedMessage)
+                    StatusDetail = savedMessage + (copied ? " · 文件名已复制" : " · 文件名复制失败");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "复制已保存的文件名失败");
+                if (StatusDetail == savedMessage) StatusDetail = savedMessage + " · 文件名复制失败";
+            }
         }
         catch (Exception ex)
         {
