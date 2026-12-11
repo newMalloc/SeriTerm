@@ -45,8 +45,15 @@ public static class BytePatternParser
 
             if (c != '\\')
             {
-                // 普通字符：按 UTF-8 编码（一个汉字会变成 3 个字节）
-                buffer.AddRange(Encoding.UTF8.GetBytes(c.ToString()));
+                // 连续文本一起编码，保留 UTF-16 代理项对。
+                var end = text.IndexOf('\\', i);
+                if (end < 0)
+                {
+                    end = text.Length;
+                }
+
+                buffer.AddRange(Encoding.UTF8.GetBytes(text[i..end]));
+                i = end - 1;
                 continue;
             }
 
