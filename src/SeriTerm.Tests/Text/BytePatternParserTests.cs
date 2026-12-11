@@ -48,4 +48,10 @@ public class BytePatternParserTests
         Assert.False(BytePatternParser.TryParse(null, out _, out var error));
         Assert.Contains("不能为空", error);
     }
+    [Fact]
+    public void TryParse_PreservesSupplementaryUnicodeBesideEscapes()
+    {
+        Assert.True(BytePatternParser.TryParse("A😀\\r\\n", out var bytes, out _));
+        Assert.Equal(new byte[] { 0x41, 0xF0, 0x9F, 0x98, 0x80, 0x0D, 0x0A }, bytes);
+    }
 }
