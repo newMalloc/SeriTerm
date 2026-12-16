@@ -17,8 +17,8 @@ internal enum RuntimeInstallOutcome
 /// <summary>
 /// "帮用户把运行时装上"这一段。
 ///
-/// 只用微软官方渠道：<c>https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe</c>
-/// 是官方短链，会 302 到 builds.dotnet.microsoft.com 上当季最新的 8.0.x 安装包（实测 8.0.31、56 MB）。
+/// 只用微软官方渠道：<c>https://aka.ms/dotnet/8.0/dotnet-runtime-win-x64.exe</c>
+/// 是官方短链，会 302 到 builds.dotnet.microsoft.com 上当季最新的 8.0.x 安装包。
 /// 换句话说我们不自己托管、不自己打安装包，装的也永远是微软签名的官方安装程序。
 ///
 /// 下载完先验 Authenticode 签名，签名无效就不执行——这一步是"从网上下载并执行"这种行为的最低底线：
@@ -29,11 +29,11 @@ internal enum RuntimeInstallOutcome
 /// </summary>
 internal static class RuntimeInstaller
 {
-    private const string InstallerUrl = "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe";
+    private const string InstallerUrl = "https://aka.ms/dotnet/8.0/dotnet-runtime-win-x64.exe";
 
     private const string DownloadPageUrl = "https://dotnet.microsoft.com/download/dotnet/8.0";
 
-    private const string InstallerFileName = "windowsdesktop-runtime-8.0-win-x64.exe";
+    private const string InstallerFileName = "dotnet-runtime-8.0-win-x64.exe";
 
     /// <param name="prompt">true 时先问用户；--install-runtime 场景下由调用方决定。</param>
     public static RuntimeInstallOutcome Install(bool prompt)
@@ -78,7 +78,7 @@ internal static class RuntimeInstaller
                 InstallerUrl,
                 installer,
                 "SeriTerm · 准备运行环境",
-                "正在下载 .NET 8 桌面运行时（微软官方，约 56 MB）",
+                "正在下载 .NET 8 运行时（微软官方）",
                 out var downloadError))
         {
             if (downloadError == HttpDownloader.Cancelled)
@@ -87,7 +87,7 @@ internal static class RuntimeInstaller
             }
 
             return Fail(
-                "下载 .NET 桌面运行时失败。",
+                "下载 .NET 运行时失败。",
                 $"{downloadError}\n\n你可以联网后重试，或到官网手动下载安装：\n{DownloadPageUrl}");
         }
 
@@ -137,16 +137,16 @@ internal static class RuntimeInstaller
     private static bool AskUser()
     {
         const string text =
-            "SeriTerm 需要微软的 .NET 8 桌面运行时，这台机器上还没装。\n\n" +
+            "SeriTerm 需要微软的 .NET 8 运行时，这台机器上还没装。\n\n" +
             "是否现在自动下载并安装？\n" +
-            "  · 安装包来自微软官方站点，约 56 MB\n" +
+            "  · 安装包来自微软官方站点，\n" +
             "  · 安装需要管理员权限，会弹一次用户账户控制（UAC）\n" +
             "  · 装好后 SeriTerm 会自动继续启动\n\n" +
             "选择「否」将退出；你也可以自己装好运行时后再打开 SeriTerm。";
 
         var answer = NativeMethods.ShowMessage(
             text,
-            "SeriTerm · 需要 .NET 桌面运行时",
+            "SeriTerm · 需要 .NET 运行时",
             NativeMethods.MB_YESNO | NativeMethods.MB_ICONQUESTION);
 
         return answer == NativeMethods.IDYES;
@@ -192,7 +192,7 @@ internal static class RuntimeInstaller
 
         var answer = NativeMethods.ShowMessage(
             $"{headline}\n\n{detail}\n\n现在打开下载页面？",
-            "SeriTerm · 安装 .NET 桌面运行时失败",
+            "SeriTerm · 安装 .NET 运行时失败",
             NativeMethods.MB_YESNO | NativeMethods.MB_ICONERROR);
 
         if (answer == NativeMethods.IDYES)

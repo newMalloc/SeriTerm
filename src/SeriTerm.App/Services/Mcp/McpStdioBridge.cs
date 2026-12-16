@@ -60,7 +60,7 @@ internal static class McpStdioBridge
     {
         try
         {
-            var exePath = Environment.ProcessPath;
+            var exePath = AppInfo.PublicExecutablePath;
 
             if (string.IsNullOrEmpty(exePath))
             {

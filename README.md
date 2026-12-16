@@ -20,7 +20,7 @@ https://github.com/user-attachments/assets/29c80a35-9e77-477b-be4b-de2314c838ad
 
 | 产物 | 运行时 | 适用场景 |
 |---|---|---|
-| `SeriTerm-<版本>-win-x64.exe` | 需 .NET 桌面运行时，缺失时自动安装 | 常规分发（推荐） |
+| `SeriTerm-<版本>-win-x64.exe` | 自带 Windows App SDK，缺少 .NET 时可下载并安装 | 常规分发 |
 | `SeriTerm-<版本>-win-x64-full.exe` | 随 exe 打包，不联网 | 离线 / 内网分发 |
 
 ## 功能
@@ -74,8 +74,8 @@ https://github.com/user-attachments/assets/29c80a35-9e77-477b-be4b-de2314c838ad
 
 ## 环境要求
 
-Windows 10 1809 或更高版本（64 位）。完整版无需任何运行时；启动器需要 .NET 桌面运行时（缺失时自动安装）。
-从源码构建需要 .NET SDK（目标框架见各项目 csproj）。
+Windows 10 1809 或更高版本（64 位）。离线版包含 .NET 和 Windows App SDK。
+从源码构建需要 .NET 8 SDK 和 NuGet 还原。编译原生启动器还需要 Visual Studio 的 MSVC x64 工具链。
 
 ## 构建与测试
 
@@ -85,7 +85,7 @@ dotnet run   --project src/SeriTerm.App
 dotnet test  SeriTerm.sln
 ```
 
-逻辑、WPF 应用层与布局回归测试由 `dotnet test` 一次跑完，最新结果见 [验证记录](docs/verification.md)。
+核心、WinUI 3 应用层与布局回归测试由 `dotnet test` 运行。桌面交互验证见 [验证记录](docs/verification.md)。
 回环测试需要把 USB-TTL 的 TX 与 RX 短接，默认使用 `COM5`；换端口不必改源码
 （`$env:SERITERM_LOOPBACK_PORT = 'COM3'`）。机器上没有回环硬件时，该组测试自动跳过，不会失败。
 
@@ -98,12 +98,13 @@ MCP 链路跨三个进程（AI 客户端 → `--mcp-stdio` 桥 → 界面进程�
 pwsh -File tools/publish.ps1                     # 启动器（默认，分发用）
 pwsh -File tools/publish.ps1 -All                # 启动器 + 自包含完整版
 pwsh -File tools/publish.ps1 -SelfContained      # 只出自包含完整版
-pwsh -File tools/publish.ps1 -FrameworkDependent # 框架依赖单文件（开发自用）
+pwsh -File tools/publish.ps1 -FrameworkDependent # 框架依赖目录（开发自用）
 ```
 
 启动器由 [NativeAOT](https://learn.microsoft.com/dotnet/core/deploying/native-aot/) 编译为原生 exe，
-自身不含 .NET 运行时，在未安装运行时的机器上也能启动。程序本体（框架依赖单文件）经 Brotli 压缩后内嵌其中，
-启动时解包到 `%LocalAppData%\SeriTerm\app\<版本>\`，升级后自动清理旧版本。
+启动器内嵌 WinUI 3 程序和 Windows App SDK 运行时，首次启动时解包到
+`%LocalAppData%\SeriTerm\app\<版本-内容摘要>\`。缺少 .NET 时，启动器会先询问是否下载安装。
+离线版是自解压单文件，双击即可运行。
 
 推送 `v*` 标签后，[release.yml](.github/workflows/release.yml) 以 `-All` 构建，并把两个 exe 附到同名 Release。
 Release 正文取自 [CHANGELOG.md](CHANGELOG.md) 对应版本一节，缺失时流程报错中止。

@@ -26,13 +26,8 @@ internal static class AppInfo
 
     public const string CopyrightHolder = "Copyright © 2026 newMalloc";
 
-    /// <summary>
-    /// 运行时依赖及其许可（逐个查过 NuGet 包里的 .nuspec &lt;license&gt; 字段，
-    /// 全部是 MIT）。列表刻意手写而不是运行时反射：反射只能看到包名，
-    /// 拿不到许可，写死反而不会说谎。
-    /// </summary>
     public const string ThirdPartyNotice =
-        "运行时依赖 CommunityToolkit.Mvvm、Microsoft.Extensions.*、System.IO.Ports、System.Management，均为 MIT 许可。";
+        "界面使用 WinUI 3。随程序分发的 Windows App SDK 组件适用微软的软件许可条款。";
 
     private static readonly Assembly Self = typeof(AppInfo).Assembly;
 
@@ -49,6 +44,21 @@ internal static class AppInfo
     /// <summary>例如 <c>.NET 8.0.22（x64）</c>。绿色版里能直接看出跑的是哪套运行时。</summary>
     public static string RuntimeDescription { get; } =
         $"{RuntimeInformation.FrameworkDescription}（{RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()}）";
+
+    public static string? PublicExecutablePath { get; } = GetPublicExecutablePath();
+
+    private static string? GetPublicExecutablePath()
+    {
+        var launcher = Environment.GetEnvironmentVariable("SERITERM_LAUNCHER_PATH");
+        if (File.Exists(launcher))
+            return launcher;
+
+        var arguments = Environment.GetCommandLineArgs();
+        var index = Array.IndexOf(arguments, "--seriterm-launcher-path");
+        return index >= 0 && index + 1 < arguments.Length && File.Exists(arguments[index + 1])
+            ? arguments[index + 1]
+            : Environment.ProcessPath;
+    }
 
     private static string ResolveVersion()
     {

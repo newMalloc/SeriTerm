@@ -5,11 +5,7 @@ namespace SeriTerm.App.Services;
 /// <summary>
 /// 窗口级输入法控制。
 ///
-/// 为什么需要它：终端模式下按键必须原样进串口，但装了中文输入法时，
-/// 按键会先被系统输入法截获做组合（WPF 只报 <c>Key.ImeProcessed</c>），
-/// 回车/退格/Ctrl+C 甚至会被输入法直接吃掉——终端完全收不到。
-/// 只设 <c>InputMethod.SetIsInputMethodEnabled</c> 不够（那是 WPF 层面的），
-/// 必须把窗口的输入法上下文摘掉（<c>ImmAssociateContext(hwnd, NULL)</c>）。
+/// 终端键盘焦点切入时临时分离输入法上下文，切出后恢复原上下文。
 /// </summary>
 internal static class ImeControl
 {

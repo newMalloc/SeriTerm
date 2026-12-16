@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Windows.Threading;
+using Microsoft.UI.Dispatching;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -17,7 +17,7 @@ namespace SeriTerm.App.ViewModels;
 
 public partial class MainViewModel
 {
-    private DispatcherTimer _portRefreshTimer = null!;
+    private DispatcherQueueTimer _portRefreshTimer = null!;
     private bool _refreshingPorts;
     private bool _switchingPort;
     private volatile bool _disposed;
@@ -53,10 +53,8 @@ public partial class MainViewModel
     private void InitializeWorkspace()
     {
         UpdateSendPreview();
-        _portRefreshTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
-        {
-            Interval = TimeSpan.FromSeconds(2),
-        };
+        _portRefreshTimer = _dispatcher.CreateTimer();
+        _portRefreshTimer.Interval = TimeSpan.FromSeconds(2);
         _portRefreshTimer.Tick += async (_, _) => await UpdatePortsAsync(force: false);
     }
 
@@ -223,7 +221,7 @@ public partial class MainViewModel
     [RelayCommand]
     private async Task ImportRawLogAsync()
     {
-        var path = _fileDialogs.AskOpenFile("SeriTerm 原始日志 (*.bin)|*.bin", "打开原始日志（仅查看，不发送）");
+        var path = await _fileDialogs.AskOpenFileAsync("SeriTerm 原始日志 (*.bin)|*.bin", "打开原始日志（仅查看，不发送）");
         if (string.IsNullOrWhiteSpace(path)) return;
         try
         {
@@ -258,7 +256,7 @@ public partial class MainViewModel
             {
                 if (_disposed) return;
                 Log.Append(lines.AsSpan(start, Math.Min(600, lines.Length - start)).ToArray());
-                await Dispatcher.Yield(DispatcherPriority.Background);
+                await _dispatcher.EnqueueAsync(static () => { }, DispatcherQueuePriority.Low);
             }
             StatusDetail = $"已打开 {Path.GetFileName(path)} · {total:N0} 帧（仅查看，保留最近 {records.Length:N0} 帧）";
         }

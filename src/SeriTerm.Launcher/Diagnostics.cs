@@ -57,18 +57,19 @@ internal static class Diagnostics
         builder.AppendLine($"系统：{Environment.OSVersion.VersionString}（{(Environment.Is64BitOperatingSystem ? "64" : "32")} 位）");
         builder.AppendLine();
 
-        builder.AppendLine("== .NET 桌面运行时探测 ==");
+        builder.AppendLine("== .NET 运行时探测 ==");
         builder.AppendLine($"框架：{RuntimeProbe.FrameworkName}");
         builder.AppendLine($"要求：8.x（找不到 8.x 时允许往上跨一个大版本，主程序 runtimeconfig 为 rollForward=Major）");
 
-        var probe = RuntimeProbe.Find();
-        builder.AppendLine($"结果：{(probe.Satisfied ? "已安装" : "未安装")}");
+        var probe = Program.ProbeRuntime();
+        var runtimeStatus = PayloadBundle.IncludesDotNetRuntime ? "已内置" : probe.Satisfied ? "已安装" : "未安装";
+        builder.AppendLine($"结果：{runtimeStatus}");
         builder.AppendLine($"版本：{probe.Version ?? "-"}");
         builder.AppendLine($"来源：{probe.Detail}");
         builder.AppendLine();
 
         builder.AppendLine("== 内置程序体 ==");
-        var resource = assembly.GetManifestResourceStream("SeriTerm.payload.br");
+        var resource = assembly.GetManifestResourceStream(PayloadBundle.ResourceName);
 
         if (resource is null)
         {

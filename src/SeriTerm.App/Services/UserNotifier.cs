@@ -1,52 +1,41 @@
-using System.Windows;
+using System.Runtime.InteropServices;
+using Microsoft.UI.Xaml;
 
 namespace SeriTerm.App.Services;
 
-/// <summary>对用户提示的抽象，便于将来换成非阻塞提示条。</summary>
 public interface IUserNotifier
 {
     void ShowError(string title, string message);
-
     void ShowInfo(string title, string message);
-
-    /// <summary>弹出文本输入框；用户取消或输入为空时返回 null。</summary>
-    string? AskText(string title, string prompt, string defaultValue);
+    Task<string?> AskTextAsync(string title, string prompt, string defaultValue);
 }
 
 public sealed class MessageBoxNotifier : IUserNotifier
 {
-    public string? AskText(string title, string prompt, string defaultValue)
-    {
-        var dispatcher = Application.Current?.Dispatcher;
+    public Task<string?> AskTextAsync(string title, string prompt, string defaultValue)
+        => App.CurrentWindow?.RootElement.XamlRoot is { } root
+            ? TextPrompt.ShowAsync(root, title, prompt, defaultValue)
+            : Task.FromResult<string?>(null);
 
-        if (dispatcher is not null && !dispatcher.CheckAccess())
-        {
-            return dispatcher.Invoke(() => AskText(title, prompt, defaultValue));
-        }
+    public void ShowError(string title, string message) => Show(title, message, error: true);
+    public void ShowInfo(string title, string message) => Show(title, message, error: false);
 
-        return TextPrompt.Show(Application.Current?.MainWindow, title, prompt, defaultValue);
-    }
-    public void ShowError(string title, string message)
+    private static void Show(string title, string message, bool error)
     {
-        var dispatcher = Application.Current?.Dispatcher;
-        if (dispatcher is not null && !dispatcher.CheckAccess())
+        var window = App.CurrentWindow;
+        if (window is { } && !window.DispatcherQueue.HasThreadAccess)
         {
-            dispatcher.Invoke(() => ShowError(title, message));
+            window.DispatcherQueue.TryEnqueue(() => ShowNative(window, title, message, error));
             return;
         }
 
-        MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Error);
+        ShowNative(window, title, message, error);
     }
 
-    public void ShowInfo(string title, string message)
-    {
-        var dispatcher = Application.Current?.Dispatcher;
-        if (dispatcher is not null && !dispatcher.CheckAccess())
-        {
-            dispatcher.Invoke(() => ShowInfo(title, message));
-            return;
-        }
+    internal static void ShowNative(Window? owner, string title, string message, bool error)
+        => MessageBox(owner is null ? 0 : WinRT.Interop.WindowNative.GetWindowHandle(owner),
+            message, title, error ? 0x10u : 0x40u);
 
-        MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Information);
-    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBox(nint owner, string message, string title, uint type);
 }

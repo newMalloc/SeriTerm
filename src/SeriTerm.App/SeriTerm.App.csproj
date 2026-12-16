@@ -2,11 +2,18 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows10.0.17763.0</TargetFramework>
-    <UseWPF>true</UseWPF>
-    <!-- 有 8.x 就用 8.x（Main 的语义是"找不到 8.x 才往上跨大版本"）。
-         这样只装了 .NET 9/10 桌面运行时的机器不必再下载 8.x 安装包，
-         与启动器 RuntimeProbe 的判定保持一致。 -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <WindowsSdkPackageVersion>10.0.19041.57</WindowsSdkPackageVersion>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <RollForward>Major</RollForward>
     <RootNamespace>SeriTerm.App</RootNamespace>
     <AssemblyName>SeriTerm</AssemblyName>
@@ -15,13 +22,16 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- 同时作为资源，供窗口标题栏使用 -->
-    <Resource Include="Assets\seriterm.ico" />
+    <Content Include="Assets\seriterm.ico;Assets\seriterm.png" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="..\..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" />
+    <EmbeddedResource Include="$(PkgMicrosoft_WindowsAppSDK_Runtime)\license.txt" Link="WindowsAppSDK-LICENSE.txt" Condition="'$(PkgMicrosoft_WindowsAppSDK_Runtime)' != ''" />
+    <EmbeddedResource Include="$(PkgMicrosoft_WindowsAppSDK_Runtime)\NOTICE.txt" Link="WindowsAppSDK-NOTICE.txt" Condition="'$(PkgMicrosoft_WindowsAppSDK_Runtime)' != ''" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.0" GeneratePathProperty="true" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.0" />
     <PackageReference Include="Microsoft.Extensions.Logging" Version="8.0.0" />
@@ -31,6 +41,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SeriTerm.Core\SeriTerm.Core.csproj" />
+    <InternalsVisibleTo Include="SeriTerm.App.Tests" />
   </ItemGroup>
 
 </Project>

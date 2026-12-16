@@ -22,13 +22,15 @@ public partial class MainViewModel
     public IReadOnlyList<Choice<int>> LogBufferOptions { get; } =
         [new(16, "16 MiB"), new(32, "32 MiB"), new(64, "64 MiB"), new(128, "128 MiB"), new(256, "256 MiB")];
 
-    [ObservableProperty] private ThemeMode _selectedTheme = ThemeMode.Dark;
-    [ObservableProperty] private BackdropMode _backgroundMode;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SelectedThemeOption))]
+    private ThemeMode _selectedTheme = ThemeMode.Dark;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SelectedBackgroundOption))]
+    private BackdropMode _backgroundMode;
     [ObservableProperty] private int _glassTransparency = AppSettings.DefaultGlassTransparency;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(GlassBlurLabel))]
     private int _glassBlurLevel = AppSettings.StrongGlassBlur;
-    public string GlassBlurLabel => GlassBlurLevel switch { 0 => "清晰", 1 => "轻度", _ => "强" };
-    public int GlassBlurStep => DesktopBackdrop.UsesSystemAcrylic ? 2 : 1;
+    public string GlassBlurLabel => GlassBlurLevel switch { 0 => "轻透", 1 => "柔和", _ => "浓郁" };
+    public int GlassBlurStep => 1;
     [ObservableProperty] private string _backgroundImagePath = string.Empty;
     [ObservableProperty] private string _backgroundImageLabel = "未选择图片";
     [ObservableProperty] private double _backgroundImageOpacity = 0.8;
@@ -36,6 +38,26 @@ public partial class MainViewModel
     [ObservableProperty] private int _logBufferMiB = 64;
     [ObservableProperty] private bool _showLogLineNumbers;
     [ObservableProperty] private bool _keepDisplayAwake;
+
+    public Choice<ThemeMode>? SelectedThemeOption
+    {
+        get => ThemeOptions.FirstOrDefault(option => option.Value == SelectedTheme);
+        set
+        {
+            if (value is not null)
+                SelectedTheme = value.Value;
+        }
+    }
+
+    public Choice<BackdropMode>? SelectedBackgroundOption
+    {
+        get => BackgroundOptions.FirstOrDefault(option => option.Value == BackgroundMode);
+        set
+        {
+            if (value is not null)
+                BackgroundMode = value.Value;
+        }
+    }
 
     [RelayCommand]
     private void ResetGlassSettings()

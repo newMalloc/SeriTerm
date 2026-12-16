@@ -21,7 +21,7 @@ single-file builds, no installer required:
 
 | File | Runtime | Use case |
 |---|---|---|
-| `SeriTerm-<version>-win-x64.exe` | Requires the .NET desktop runtime, installed automatically if missing | General distribution (recommended) |
+| `SeriTerm-<version>-win-x64.exe` | Bundles the Windows App SDK and offers to install .NET if needed | General distribution |
 | `SeriTerm-<version>-win-x64-full.exe` | Bundled in the exe, no network access | Offline / air-gapped machines |
 
 ## Features
@@ -77,9 +77,9 @@ single-file builds, no installer required:
 
 ## Requirements
 
-Windows 10 1809 or later (64-bit). The full build needs no runtime; the launcher requires the .NET desktop runtime
-(installed automatically if missing). Building from source requires the .NET SDK (see the `TargetFramework` in each
-csproj).
+Windows 10 1809 or later (64-bit). The offline build includes .NET and the Windows App SDK.
+Building from source requires the .NET 8 SDK and NuGet restore. Building the native launcher also requires
+the Visual Studio MSVC x64 toolchain.
 
 ## Build and test
 
@@ -103,14 +103,13 @@ its guard rails; before a release, run `pwsh -File tools/mcp-smoke.ps1 -Exe <exe
 pwsh -File tools/publish.ps1                     # launcher (default, for distribution)
 pwsh -File tools/publish.ps1 -All                # launcher + self-contained full build
 pwsh -File tools/publish.ps1 -SelfContained      # self-contained full build only
-pwsh -File tools/publish.ps1 -FrameworkDependent # framework-dependent single file (local dev)
+pwsh -File tools/publish.ps1 -FrameworkDependent # framework-dependent folder (local dev)
 ```
 
 The launcher is a native exe built with
-[NativeAOT](https://learn.microsoft.com/dotnet/core/deploying/native-aot/): it carries no .NET runtime, so it starts on
-a machine with nothing installed. The application itself (a framework-dependent single file) is Brotli compressed,
-embedded inside it and unpacked to `%LocalAppData%\SeriTerm\app\<version>\` on start; older versions are removed
-automatically.
+[NativeAOT](https://learn.microsoft.com/dotnet/core/deploying/native-aot/). It extracts the WinUI 3 application and
+Windows App SDK runtime to `%LocalAppData%\SeriTerm\app\<version-fingerprint>\` on first launch and offers to install
+.NET when needed. The offline build is a self-extracting single EXE.
 
 Pushing a `v*` tag makes [release.yml](.github/workflows/release.yml) build with `-All` and attach both exes to the
 matching Release. The release body is taken from the corresponding section of [CHANGELOG.md](CHANGELOG.md); if that

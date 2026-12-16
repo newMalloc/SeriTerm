@@ -3,7 +3,7 @@ using System.IO.Ports;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Windows.Threading;
+using Microsoft.UI.Dispatching;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SeriTerm.App.Common;
@@ -40,7 +40,7 @@ public partial class MainViewModel : IMcpSession
     private readonly object _auditGate = new();
 
     private McpControlServer? _mcpServer;
-    private DispatcherTimer? _mcpIdleTimer;
+    private DispatcherQueueTimer? _mcpIdleTimer;
     private McpLinkError? _lastLinkError;
     private string _lastAuditMessage = string.Empty;
     private DateTime _lastAuditAt = DateTime.MinValue;
@@ -99,8 +99,7 @@ public partial class MainViewModel : IMcpSession
     {
         get
         {
-            var exe = Environment.GetEnvironmentVariable("SERITERM_LAUNCHER_PATH")
-                ?? Environment.ProcessPath ?? "SeriTerm.exe";
+            var exe = AppInfo.PublicExecutablePath ?? "SeriTerm.exe";
 
             var config = new JsonObject
             {
@@ -157,18 +156,15 @@ public partial class MainViewModel : IMcpSession
 
     // ---------- 生命周期 ----------
 
-    /// <summary>在构造函数末尾调用：建好控制面并按配置决定是否开始监听。</summary>
+    /// <summary>建好控制面并按配置决定是否开始监听。</summary>
     private void InitializeMcp()
     {
-        _mcpIdleTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
-        {
-            Interval = McpIdleAuditDelay,
-        };
+        _mcpIdleTimer = _dispatcher.CreateTimer();
+        _mcpIdleTimer.Interval = McpIdleAuditDelay;
+        _mcpIdleTimer.IsRepeating = false;
 
         _mcpIdleTimer.Tick += (_, _) =>
         {
-            _mcpIdleTimer.Stop();
-
             if (_mcpSessionAudited && McpClientCount == 0)
             {
                 _mcpSessionAudited = false;
@@ -203,7 +199,7 @@ public partial class MainViewModel : IMcpSession
     }
 
     private void OnMcpServerFailed(object? sender, string message)
-        => _dispatcher.InvokeAsync(() =>
+        => _dispatcher.TryEnqueue(() =>
         {
             McpStartupError = message;
             OnPropertyChanged(nameof(McpServiceStateText));
@@ -211,7 +207,7 @@ public partial class MainViewModel : IMcpSession
         });
 
     private void OnMcpClientCountChanged(object? sender, int count)
-        => _dispatcher.InvokeAsync(() =>
+        => _dispatcher.TryEnqueue(() =>
         {
             McpClientCount = count;
 
@@ -589,11 +585,11 @@ public partial class MainViewModel : IMcpSession
 
     /// <summary>回到界面线程取值。</summary>
     private Task<T> OnUiAsync<T>(Func<T> func)
-        => _dispatcher.CheckAccess() ? Task.FromResult(func()) : _dispatcher.InvokeAsync(func).Task;
+        => _dispatcher.HasThreadAccess ? Task.FromResult(func()) : _dispatcher.EnqueueAsync(func);
 
     /// <summary>回到界面线程执行。</summary>
     private Task OnUiAsync(Action action)
-        => _dispatcher.CheckAccess() ? RunInline(action) : _dispatcher.InvokeAsync(action).Task;
+        => _dispatcher.HasThreadAccess ? RunInline(action) : _dispatcher.EnqueueAsync(action);
 
     private static Task RunInline(Action action)
     {

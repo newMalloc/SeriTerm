@@ -74,12 +74,13 @@
     <SolidColorBrush x:Key="WarnBrush" Color="#B87300" />
     <SolidColorBrush x:Key="ErrorBrush" Color="#C62828" />
 
-    <SolidColorBrush x:Key="{x:Static SystemColors.WindowBrushKey}" Color="#FFFFFF" />
-    <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}" Color="#203147" />
-    <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="#F0F0F0" />
-    <SolidColorBrush x:Key="{x:Static SystemColors.ControlTextBrushKey}" Color="#203147" />
-    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#CCE4F7" />
-    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#203147" />
-    <SolidColorBrush x:Key="{x:Static SystemColors.GrayTextBrushKey}" Color="#5D7088" />
+    <SolidColorBrush x:Key="CheckSelectedFillBrush" Color="#E4EFF8" />
+    <SolidColorBrush x:Key="CheckSelectedBorderBrush" Color="#5C7897" />
+    <StaticResource x:Key="CheckMarkBrush" ResourceKey="AccentTextBrush" />
+    <SolidColorBrush x:Key="CheckInteractionBrush" Color="#22176BA8" />
+    <StaticResource x:Key="ExpanderHeaderBackground" ResourceKey="PanelBackgroundBrush" />
+    <StaticResource x:Key="ExpanderHeaderBorderBrush" ResourceKey="PanelBorderBrush" />
+    <StaticResource x:Key="ExpanderHeaderBorderPointerOverBrush" ResourceKey="PanelBorderBrush" />
+    <StaticResource x:Key="ExpanderHeaderBorderPressedBrush" ResourceKey="PanelBorderBrush" />
 
 </ResourceDictionary>

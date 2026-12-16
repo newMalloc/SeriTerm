@@ -19,14 +19,27 @@
     <!-- 体积优先，减小分发包。 -->
     <OptimizationPreference>Size</OptimizationPreference>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants Condition="'$(SeriTermSelfContainedPayload)' == 'true'">$(DefineConstants);SERITERM_SELF_CONTAINED_PAYLOAD</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- 内置程序体：框架依赖单文件 exe 经 Brotli 压缩后的结果，
+    <!-- 内置程序体：WinUI 3 应用和 Windows App SDK 运行时的 ZIP，
          由 tools/publish.ps1 用 -p:SeriTermPayload=<路径> 传进来。
          直接 dotnet build 时不传该属性，程序体就不存在——这是正常情况：
          启动器此时仍能跑（诊断开关可用），只是会明确报"本 exe 里没有内置程序体"。 -->
-    <EmbeddedResource Include="$(SeriTermPayload)" LogicalName="SeriTerm.payload.br" Condition="'$(SeriTermPayload)' != ''" />
+    <EmbeddedResource Include="$(SeriTermPayload)" LogicalName="SeriTerm.payload.zip" Condition="'$(SeriTermPayload)' != ''" />
   </ItemGroup>
+
+  <Target Name="SetSeriTermPayloadFingerprint" BeforeTargets="GetAssemblyAttributes" Condition="'$(SeriTermPayload)' != ''">
+    <GetFileHash Files="$(SeriTermPayload)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="SeriTermPayloadFingerprint" />
+    </GetFileHash>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>SeriTermPayloadFingerprint</_Parameter1>
+        <_Parameter2>$(SeriTermPayloadFingerprint)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
 
 </Project>

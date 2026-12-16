@@ -40,8 +40,14 @@ jobs:
 
       # 回环测试需要 USB-TTL 的 TX/RX 短接。runner 上没有任何串口，
       # 这组测试会自行跳过（skipped），不会让构建变红。
-      - name: 测试（Release）
-        run: dotnet test SeriTerm.sln -c Release --no-build --nologo --logger "trx;LogFileName=test-results.trx" --results-directory artifacts/test-results
+      - name: 核心测试（Release）
+        run: dotnet test src/SeriTerm.Tests -c Release --no-build --nologo --logger "trx;LogFileName=core-tests.trx" --results-directory artifacts/test-results
+
+      - name: WinUI 3 应用测试（Release）
+        shell: pwsh
+        run: |
+          $reports = Join-Path $PWD 'artifacts/test-results'
+          dotnet test src/SeriTerm.App.Tests -c Release --no-build --nologo -- --results-directory "$reports" --report-xunit-trx --report-xunit-trx-filename app-tests.trx
 
       - name: 上传测试报告
         if: always()

@@ -1,452 +1,238 @@
+using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Windows;
-using System.Windows.Automation.Peers;
-using System.Windows.Automation.Provider;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Interop;
-using System.Windows.Media;
-using SeriTerm.App.Controls;
+using Microsoft.UI;
+using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using SeriTerm.App.Services;
 using SeriTerm.App.ViewModels;
+using Windows.Foundation;
 
 namespace SeriTerm.App.Tests;
 
-public sealed class DesktopBackdropTests(Xunit.Abstractions.ITestOutputHelper output)
+public sealed class DesktopBackdropTests
 {
-    // RenderTargetBitmap 只能看到 WPF 图层。这个回归需要交互桌面、系统透明效果和真实 DWM。
     private sealed class DesktopFactAttribute : FactAttribute
     {
-        public DesktopFactAttribute()
+        public DesktopFactAttribute([CallerFilePath] string? sourceFilePath = null, [CallerLineNumber] int sourceLineNumber = 0)
+            : base(sourceFilePath, sourceLineNumber)
         {
             if (Environment.GetEnvironmentVariable("SERITERM_TEST_DESKTOP_BLUR") != "1")
-                Skip = "Set SERITERM_TEST_DESKTOP_BLUR=1 on an interactive desktop with transparency enabled.";
+                Skip = "Set SERITERM_TEST_DESKTOP_BLUR=1 on an interactive desktop with transparency enabled and no competing windows.";
         }
     }
 
-    [DesktopFact]
-    public Task LogShowsBlurredChangingContentBehindTheWindow() => UiThread.Run(async () =>
+    [Theory]
+    [InlineData(ThemeMode.Dark)]
+    [InlineData(ThemeMode.Light)]
+    public Task MaterialAndWallpaperSwitchWithoutChangingWorkspaceLayout(ThemeMode theme) => UiThread.Run(async () =>
     {
-        await using var h = new AppHarness();
-        h.Vm.AutoOpenOnStartup = false;
-        h.Vm.BackgroundMode = BackdropMode.Desktop;
-        var work = SystemParameters.WorkArea;
-        var behind = new Window
-        {
-            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
-            Left = work.Left, Top = work.Top, Width = work.Width, Height = work.Height, Topmost = true,
-        };
-        var main = new MainWindow(h.Vm, h.Theme)
-        {
-            WindowStartupLocation = WindowStartupLocation.Manual, Left = work.Left, Top = work.Top,
-            Width = 920, Height = 600, ShowInTaskbar = false, Topmost = true,
-        };
+        await using var harness = new AppHarness();
+        harness.Vm.SelectedTheme = theme;
+        var window = new MainWindow(harness.Vm, harness.Theme);
         try
         {
-            behind.Show();
-            main.Owner = behind;
-            main.Show();
-            main.Activate();
-            await h.Connect();
-            var log = (Border)main.FindName("LogCard");
-            var samplePoint = new Point(115, 380); // 像素采样范围需避开日志左侧边框和右上角设置浮层。
-            var gear = (ToggleButton)main.FindName("SettingsButton");
-            var settings = (SettingsFlyout)main.FindName("SettingsPanel");
-            var slider = (Slider)settings.FindName("GlassTransparencySlider");
-            foreach (var theme in new[] { ThemeMode.Dark, ThemeMode.Light })
+            window.Activate();
+            await UiThread.Drain();
+            var solid = LayoutTests.Find<Border>(window, "SolidBackground");
+            var wallpaper = LayoutTests.Find<Image>(window, "Wallpaper");
+            var log = LayoutTests.Find<Border>(window, "LogCard");
+            var settingsSurface = LayoutTests.Find<Border>(window, "SettingsSurface");
+            var originalSettingsBackground = settingsSurface.Background;
+            var expanders = new[] { "AdvancedConnectionExpander", "PresetExpander", "ReceiveDisplayExpander", "LogFileExpander", "McpExpander" }
+                .Select(name => LayoutTests.Find<Expander>(window, name)).ToArray();
+            var headers = expanders.Select(expander => Assert.IsAssignableFrom<ToggleButton>(FindVisual(expander, "ExpanderHeader"))).ToArray();
+            var originalBackgrounds = expanders.Select(expander => Assert.IsType<SolidColorBrush>(expander.Background).Color).ToArray();
+            var settings = LayoutTests.Find<SeriTerm.App.Controls.SettingsFlyout>(window, "SettingsPanel");
+            var glassCard = Assert.IsType<Border>(settings.FindName("GlassSettingsRows"));
+            var imageCard = Assert.IsType<Border>(settings.FindName("ImageSettings"));
+            var logSize = new Size(log.ActualWidth, log.ActualHeight);
+
+            Assert.Null(window.SystemBackdrop);
+            Assert.Equal(Visibility.Visible, solid.Visibility);
+            harness.Vm.BackgroundMode = BackdropMode.Desktop;
+            if (DesktopBackdrop.IsAvailable)
             {
-                h.Vm.SelectedTheme = theme;
-                h.Vm.BackgroundMode = BackdropMode.Desktop;
-                h.Vm.GlassTransparency = 8;
-                var red = await SampleOver(Brushes.Red);
-                var blue = await SampleOver(Brushes.Blue);
-                Assert.True(red.R > blue.R + 3 && blue.B > red.B + 3, $"{theme}: {red}, {blue}");
-                var black = await SampleOver(Brushes.Black);
-                var white = await SampleOver(Brushes.White);
-                output.WriteLine($"{theme} log over black/white: {black} / {white}");
-                Assert.InRange(white.G - black.G, 0, 22);
-
-                // 同一位置的两个色标在背后生成锐利边界，玻璃里边界两侧都应混入另一侧的颜色。
-                var center = log.PointToScreen(samplePoint);
-                var seam = behind.PointFromScreen(center).X / behind.ActualWidth;
-                var edge = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
-                edge.GradientStops.Add(new GradientStop(Colors.Red, seam));
-                edge.GradientStops.Add(new GradientStop(Colors.Blue, seam));
-                await SampleOver(edge);
-                Assert.True(ScreenColor(center, -4).B > red.B && ScreenColor(center, 4).R > blue.R);
-
-                // 模拟背后窗口的行纹，验证字号和按钮高度的细节不会透进日志区。
-                var stripes = new LinearGradientBrush
-                {
-                    MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(0, 0),
-                    EndPoint = new Point(32, 0), SpreadMethod = GradientSpreadMethod.Repeat,
-                };
-                stripes.GradientStops.Add(new GradientStop(Colors.Black, 0.5));
-                stripes.GradientStops.Add(new GradientStop(Colors.White, 0.5));
-                await SampleOver(stripes);
-                var period = (int)Math.Ceiling(32 * VisualTreeHelper.GetDpi(behind).DpiScaleX);
-                var stripeLevels = CaptureRow(center).Skip(SampleRadius).Take(period).Select(c => c.G).ToArray();
-                output.WriteLine($"{theme} stripe range: {stripeLevels.Min()}..{stripeLevels.Max()}");
-                Assert.InRange(stripeLevels.Max() - stripeLevels.Min(), 0, 4);
-
+                Assert.IsType<DesktopBackdrop>(window.SystemBackdrop);
+                Assert.Equal(Visibility.Collapsed, solid.Visibility);
+                var lowTransparency = Assert.IsType<SolidColorBrush>(log.Background).Color.A;
+                var lowSettingsTransparency = Assert.IsType<SolidColorBrush>(settingsSurface.Background).Color.A;
+                harness.Vm.GlassTransparency = 75;
+                Assert.True(Assert.IsType<SolidColorBrush>(log.Background).Color.A < lowTransparency);
+                Assert.True(Assert.IsType<SolidColorBrush>(settingsSurface.Background).Color.A < lowSettingsTransparency);
+                Assert.True(Assert.IsType<SolidColorBrush>(settingsSurface.Background).Color.A < 255);
+                AssertMaterialMatches(log, expanders, headers, glassCard, imageCard);
+                var gear = LayoutTests.Find<ToggleButton>(window, "SettingsButton");
+                var workspace = LayoutTests.Find<Grid>(window, "WorkspaceContent");
                 gear.IsChecked = true;
-                ((Button)settings.FindName("AppearanceButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                window.RootElement.UpdateLayout();
                 await UiThread.Drain();
-                Assert.True(slider.IsVisible && slider.IsEnabled);
-                var blur = (Slider)settings.FindName("GlassBlurSlider");
-                Assert.True(blur.IsVisible && blur.IsEnabled);
-                var track = (Track)slider.Template.FindName("PART_Track", slider);
-                track.Thumb.RaiseEvent(new DragDeltaEventArgs(track.ActualWidth / 4, 0) { RoutedEvent = Thumb.DragDeltaEvent });
-                Assert.InRange(h.Vm.GlassTransparency, 30, 40);
-                var previousRange = -1;
-                foreach (var level in new[] { 0, AppSettings.DefaultGlassTransparency, 100 })
-                {
-                    slider.SetCurrentValue(RangeBase.ValueProperty, (double)level);
-                    Assert.Equal(level, h.Vm.GlassTransparency);
-                    var onBlack = await SampleOver(Brushes.Black);
-                    var onWhite = await SampleOver(Brushes.White);
-                    var range = onWhite.G - onBlack.G;
-                    output.WriteLine($"{theme} at {level}%: {onBlack} / {onWhite}");
-                    if (level == 0) Assert.Equal(onBlack, onWhite);
-                    Assert.True(range > previousRange);
-                    previousRange = range;
-                }
-                if (h.Vm.GlassBlurStep == 1)
-                {
-                    // Opaque whites and grays in the rear window must not show through as bright shapes.
-                    // The dark material should still transmit the chroma of the scene.
-                    Assert.InRange(previousRange, 1, 12);
-                    if (theme == ThemeMode.Dark)
-                    {
-                        h.Vm.GlassTransparency = 42;
-                        var warm = await SampleOver(new SolidColorBrush(Color.FromRgb(178, 56, 85)));
-                        var cool = await SampleOver(new SolidColorBrush(Color.FromRgb(43, 30, 79)));
-                        Assert.InRange(warm.R - warm.G, 55, 85);
-                        Assert.InRange(cool.B - cool.G, 18, 35);
-                        h.Vm.GlassTransparency = 100;
-                    }
-                }
-                var sharpEdge = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
-                sharpEdge.GradientStops.Add(new GradientStop(Color.FromRgb(136, 60, 72), seam));
-                sharpEdge.GradientStops.Add(new GradientStop(Color.FromRgb(50, 58, 133), seam));
-                var previousEdgeContrast = 2d;
-                for (var level = 0; level <= 2; level += h.Vm.GlassBlurStep)
-                {
-                    blur.SetCurrentValue(RangeBase.ValueProperty, (double)level);
-                    await SampleOver(sharpEdge);
-                    Assert.Equal(level, h.Vm.GlassBlurLevel);
-                    Assert.Equal(100, h.Vm.GlassTransparency);
-                    var row = CaptureRow(center);
-                    var far = row[SampleRadius + 100].B - row[SampleRadius - 100].B;
-                    Assert.True(far > 5, $"{theme} blur {level}: background edge disappeared ({far})");
-                    var near = row[SampleRadius + 6].B - row[SampleRadius - 6].B;
-                    var contrast = (double)near / far;
-                    output.WriteLine($"{theme} blur {level}: edge contrast {contrast:F3}");
-                    Assert.True(contrast < previousEdgeContrast - 0.05, $"blur {level}: {contrast:F3}, previous {previousEdgeContrast:F3}");
-                    if (level == 0) Assert.InRange(contrast, 0.9, 1.1);
-                    previousEdgeContrast = contrast;
-                }
-                blur.SetCurrentValue(RangeBase.ValueProperty, 0d);
+                await WaitForAsync(() => workspace.Clip is not null);
+                var clip = Assert.IsType<RectangleGeometry>(workspace.Clip);
+                Assert.InRange(clip.Rect.Width, 1, workspace.ActualWidth - 1);
                 gear.IsChecked = false;
-                Assert.Equal(100, h.Vm.Settings.GlassTransparency);
-                Assert.Equal(0, h.Vm.Settings.GlassBlurLevel);
-
-                gear.IsChecked = true;
-                ((Button)settings.FindName("AppearanceButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                await UiThread.Drain();
-                var reset = (Button)settings.FindName("ResetGlassButton");
-                var invoke = Assert.IsAssignableFrom<IInvokeProvider>(new ButtonAutomationPeer(reset).GetPattern(PatternInterface.Invoke));
-                invoke.Invoke();
-                await UiThread.Drain();
-                Assert.Equal(45, slider.Value);
-                Assert.Equal(2, blur.Value);
-                gear.IsChecked = false;
-                Assert.Equal(45, h.Vm.Settings.GlassTransparency);
-                Assert.Equal(2, h.Vm.Settings.GlassBlurLevel);
-                h.Vm.BackgroundMode = BackdropMode.Solid;
-                Assert.Equal(await SampleOver(Brushes.Red), await SampleOver(Brushes.Blue));
+                Assert.Null(workspace.Clip);
             }
 
-            async Task<Color> SampleOver(Brush brush)
+            var picture = Path.Combine(harness.DirectoryPath, "wallpaper.bmp");
+            await File.WriteAllBytesAsync(picture,
+            [
+                0x42, 0x4D, 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,
+                40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0,
+                0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 64, 128, 255, 0,
+            ]);
+            harness.Vm.BackgroundImagePath = picture;
+            harness.Vm.BackgroundMode = BackdropMode.Image;
+            harness.Vm.BackgroundImageOpacity = 0.55;
+            await WaitForAsync(() => wallpaper.Visibility == Visibility.Visible);
+            Assert.NotNull(wallpaper.Source);
+            Assert.Equal(0.55, wallpaper.Opacity, precision: 6);
+            Assert.Null(window.SystemBackdrop);
+            Assert.Same(originalSettingsBackground, settingsSurface.Background);
+            AssertMaterialMatches(log, expanders, headers, glassCard, imageCard);
+
+            harness.Vm.BackgroundImagePath = Path.Combine(harness.DirectoryPath, "missing.bmp");
+            await WaitForAsync(() => wallpaper.Visibility == Visibility.Collapsed && wallpaper.Source is null);
+            Assert.Equal(Visibility.Visible, solid.Visibility);
+            for (var i = 0; i < expanders.Length; i++)
             {
-                behind.Background = brush;
-                await UiThread.Drain();
-                await Task.Delay(350);
-                return ScreenColor(log.PointToScreen(samplePoint));
+                Assert.Equal(originalBackgrounds[i], Assert.IsType<SolidColorBrush>(expanders[i].Background).Color);
+                Assert.Equal(originalBackgrounds[i], Assert.IsType<SolidColorBrush>(headers[i].Background).Color);
             }
+            Assert.Equal(logSize, new Size(log.ActualWidth, log.ActualHeight));
         }
         finally
         {
-            main.Close();
-            await UiThread.Drain();
-            behind.Close();
+            await LayoutTests.CloseWindowAsync(window);
         }
     });
 
-    [DesktopFact]
-    public Task StrongGlassTracksTheWindowDuringAnInteractiveMove() => UiThread.Run(async () =>
+    private static void AssertMaterialMatches(Border log, Expander[] expanders, ToggleButton[] headers, params Border[] cards)
     {
-        await using var h = new AppHarness();
-        h.Vm.AutoOpenOnStartup = false;
-        h.Vm.BackgroundMode = BackdropMode.Desktop;
-        h.Vm.GlassBlurLevel = AppSettings.StrongGlassBlur;
-        h.Vm.GlassTransparency = 49;
-        var work = SystemParameters.WorkArea;
-        var behind = new Window
+        var expected = Assert.IsType<SolidColorBrush>(log.Background).Color;
+        Assert.True(expected.A < 255);
+        foreach (var expander in expanders)
+            Assert.Equal(expected, Assert.IsType<SolidColorBrush>(expander.Background).Color);
+        foreach (var header in headers)
+            Assert.Equal(expected, Assert.IsType<SolidColorBrush>(header.Background).Color);
+        foreach (var card in cards)
+            Assert.Equal(expected, Assert.IsType<SolidColorBrush>(card.Background).Color);
+    }
+
+    private static DependencyObject? FindVisual(DependencyObject parent, string name)
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
         {
-            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
-            Left = work.Left, Top = work.Top, Width = work.Width, Height = work.Height, Topmost = true,
-        };
-        var main = new MainWindow(h.Vm, h.Theme)
-        {
-            WindowStartupLocation = WindowStartupLocation.Manual, Left = work.Left + 16, Top = work.Top + 16,
-            Width = 920, Height = 600, ShowInTaskbar = false, Topmost = true,
-        };
+            var child = VisualTreeHelper.GetChild(parent, index);
+            if (child is FrameworkElement element && element.Name == name)
+                return child;
+            if (FindVisual(child, name) is { } nested)
+                return nested;
+        }
+        return null;
+    }
+
+    [DesktopFact]
+    public Task DesktopAcrylicReactsToChangingContentBehindTheWindow() => UiThread.Run(async () =>
+    {
+        await using var harness = new AppHarness();
+        Assert.True(DesktopBackdrop.IsAvailable, "Desktop acrylic is unavailable.");
+        harness.Vm.Settings.WindowTopmost = true;
+
+        var background = new Border { Background = new SolidColorBrush(Colors.Red) };
+        var behind = new Window { Content = background };
+        var window = new MainWindow(harness.Vm, harness.Theme);
         try
         {
-            behind.Show();
-            main.Owner = behind;
-            main.Show();
-            main.Activate();
-            await h.Connect();
-            var hwnd = new WindowInteropHelper(main).Handle;
-            var log = (Border)main.FindName("LogCard");
-            var probe = new Point(220, 280);
-            var start = log.PointToScreen(probe);
-            var boundary = new Point(start.X + 40, start.Y);
-            var seam = behind.PointFromScreen(boundary).X / behind.ActualWidth;
-            var edge = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
-            edge.GradientStops.Add(new GradientStop(Colors.Red, seam));
-            edge.GradientStops.Add(new GradientStop(Colors.Blue, seam));
-            behind.Background = edge;
+            var workArea = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+            ((OverlappedPresenter)behind.AppWindow.Presenter).IsAlwaysOnTop = true;
+            behind.AppWindow.MoveAndResize(workArea);
+            behind.Activate();
+
+            harness.Vm.BackgroundMode = BackdropMode.Desktop;
+            harness.Vm.GlassTransparency = 80;
+            window.Activate();
             await UiThread.Drain();
+            var material = Assert.IsType<DesktopBackdrop>(window.SystemBackdrop);
+            var mainHandle = WinRT.Interop.WindowNative.GetWindowHandle(window);
+            await WaitForAsync(() => material.MaterialState == SystemBackdropState.Active,
+                () => $"Desktop acrylic state is {material.MaterialState}. Test window foreground: {GetForegroundWindow() == mainHandle}.");
+
+            var log = LayoutTests.Find<Border>(window, "LogCard");
+            var point = log.TransformToVisual(window.RootElement).TransformPoint(new Point(80, log.ActualHeight / 2));
+            var scale = window.RootElement.XamlRoot.RasterizationScale;
+            var pixel = new NativePoint { X = (int)Math.Round(point.X * scale), Y = (int)Math.Round(point.Y * scale) };
+            Assert.True(ClientToScreen(mainHandle, ref pixel));
+
             await Task.Delay(500);
-            var (before, restingWidth) = SampleGlass(start, boundary);
-            Assert.True(before.R > before.B + 15, $"start={before}");
-            Assert.True(restingWidth > 35, $"strong blur width={restingWidth}px");
+            Assert.Equal(mainHandle, GetAncestor(WindowFromPoint(pixel), 2));
+            uint red = ReadPixel(pixel);
+            background.Background = new SolidColorBrush(Colors.Blue);
+            await Task.Delay(500);
+            Assert.Equal(mainHandle, GetAncestor(WindowFromPoint(pixel), 2));
+            uint blue = ReadPixel(pixel);
 
-            // 用系统菜单的“移动”和方向键走真实的标题栏移动循环，只向测试窗口投递消息。
-            const int wmSysCommand = 0x0112, scMove = 0xF010, wmKeyDown = 0x0100;
-            bool moving = false;
-            HwndSource.FromHwnd(hwnd)!.AddHook(ObserveMove);
-            Assert.True(PostMessage(hwnd, wmSysCommand, scMove, 0));
-            try
-            {
-                for (var step = 0; step < 40 && log.PointToScreen(probe).X < boundary.X + 45; step++)
-                {
-                    Assert.True(PostMessage(hwnd, wmKeyDown, 0x27, 1)); // VK_RIGHT
-                    await Task.Delay(25);
-                }
-                var at = log.PointToScreen(probe);
-                Assert.True(moving && at.X >= boundary.X + 45, $"move loop={moving}, x={at.X}, start={start.X}");
-                var (during, movingWidth) = SampleGlass(at, boundary);
-                Assert.True(during.B > during.R + 15, $"before={before}, moving={during}");
-                output.WriteLine($"Blur width (10–90%): resting={restingWidth}px, moving={movingWidth}px, pixels={before}/{during}");
-                Assert.InRange(Math.Abs(movingWidth - restingWidth), 0, 5);
-            }
-            finally
-            {
-                PostMessage(hwnd, wmKeyDown, 0x0D, 1); // VK_RETURN
-            }
-            for (var i = 0; moving && i < 20; i++) await Task.Delay(20);
-            Assert.False(moving);
-            await Task.Delay(450);
-            var (after, finalWidth) = SampleGlass(log.PointToScreen(probe), boundary);
-            output.WriteLine($"Released width={finalWidth}px, pixel={after}");
-            Assert.True(after.B > after.R + 15, $"released={after}");
-            Assert.InRange(Math.Abs(finalWidth - restingWidth), 0, 5);
-            Assert.Equal(AppSettings.StrongGlassBlur, h.Vm.GlassBlurLevel);
-            Assert.Equal(49, h.Vm.GlassTransparency);
-
-            behind.Background = Brushes.Lime;
-            await UiThread.Drain();
-            await Task.Delay(250);
-            var (updated, _) = SampleGlass(log.PointToScreen(probe), boundary);
-            Assert.True(updated.G > updated.B + 15, $"background changed after release={updated}");
-
-            if (h.Vm.GlassBlurStep == 1)
-            {
-                var surface = GetWindow(hwnd, 2); // GW_HWNDNEXT
-                Assert.NotEqual(0, GetWindowLong(surface, -20) & 0x08000000); // WS_EX_NOACTIVATE
-                main.WindowState = WindowState.Minimized;
-                await UiThread.Drain();
-                Assert.False(IsWindowVisible(surface));
-                main.WindowState = WindowState.Normal;
-                await UiThread.Drain();
-                Assert.True(IsWindowVisible(surface));
-                main.Width += 48;
-                await UiThread.Drain();
-                Assert.True(GetWindowRect(hwnd, out var windowBounds));
-                Assert.True(GetWindowRect(surface, out var glassBounds));
-                Assert.Equal(windowBounds, glassBounds);
-                h.Vm.BackgroundMode = BackdropMode.Solid;
-                Assert.False(IsWindow(surface));
-            }
-
-            nint ObserveMove(nint window, int message, nint wParam, nint lParam, ref bool handled)
-            {
-                if (message == 0x0231) moving = true;
-                if (message == 0x0232) moving = false;
-                return 0;
-            }
+            Assert.NotEqual(0xFFFFFFFFu, red);
+            Assert.NotEqual(0xFFFFFFFFu, blue);
+            Assert.True((red & 0xFF) > (blue & 0xFF) && (blue >> 16) > (red >> 16),
+                $"Expected the desktop material to sample red and blue backgrounds. Red {red:X6}, blue {blue:X6}.");
         }
         finally
         {
-            main.Close();
-            await UiThread.Drain();
+            await LayoutTests.CloseWindowAsync(window);
             behind.Close();
         }
     });
 
-    [DesktopFact]
-    public Task DropDownBlursTheWorkspaceAndRestoresSolidFill() => UiThread.Run(async () =>
+    private static async Task WaitForAsync(Func<bool> predicate, Func<string>? failure = null)
     {
-        await using var h = new AppHarness();
-        h.Vm.AutoOpenOnStartup = false;
-        var work = SystemParameters.WorkArea;
-        var behind = new Window
+        for (int attempt = 0; attempt < 50; attempt++)
         {
-            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
-            Left = work.Left, Top = work.Top, Width = work.Width, Height = work.Height, Topmost = true,
-        };
-        var main = new MainWindow(h.Vm, h.Theme)
-        {
-            WindowStartupLocation = WindowStartupLocation.Manual, Left = work.Left, Top = work.Top,
-            Width = 920, Height = 600, ShowInTaskbar = false, Topmost = true,
-        };
-        try
-        {
-            behind.Show();
-            main.Owner = behind;
-            main.Show();
-            main.Activate();
-            var root = (Grid)((Border)main.Content).Child;
-            var probe = new Border { IsHitTestVisible = false };
-            root.Children.Add(probe);
-            var combo = (ComboBox)main.FindName("BaudRateCombo");
-            foreach (var theme in new[] { ThemeMode.Dark, ThemeMode.Light })
-            {
-                h.Vm.SelectedTheme = theme;
-                h.Vm.BackgroundMode = BackdropMode.Desktop;
-                behind.Background = theme == ThemeMode.Dark ? Brushes.White : Brushes.Black;
-                probe.Background = null;
-                await Task.Delay(450);
-                var log = (Border)main.FindName("LogCard");
-                var logPoint = log.PointToScreen(new Point(180, 380));
-                var logBeforeOpening = ScreenColor(logPoint);
-                combo.IsDropDownOpen = true;
-                await UiThread.Drain();
-                var popup = (Popup)combo.Template.FindName("PART_Popup", combo);
-                var pane = Assert.IsType<GlassFlyout>(popup.Child);
-                var scroll = Assert.IsType<ScrollViewer>(pane.Child);
-                Assert.NotEqual(Visibility.Visible, scroll.ComputedVerticalScrollBarVisibility);
-                Assert.Equal(0, scroll.ScrollableHeight);
-                var lastOption = Assert.IsType<ComboBoxItem>(combo.ItemContainerGenerator.ContainerFromIndex(combo.Items.Count - 1));
-                Assert.Equal(MainViewModel.CustomBaudRateItem, lastOption.Content);
-                Assert.InRange(lastOption.TranslatePoint(new Point(0, lastOption.ActualHeight), scroll).Y, 0, scroll.ActualHeight);
-                Assert.True(pane.UseGlass);
-                if (SystemParameters.ClientAreaAnimation) Assert.True(pane.HasAnimatedProperties);
-                await Task.Delay(200);
-                var logAfterOpening = ScreenColor(logPoint);
-                // 合成帧切换时色调可能略有变化，接近纯白或纯黑则表示主窗口失去了磨砂层。
-                Assert.InRange(Math.Abs(logBeforeOpening.G - logAfterOpening.G), 0, 10);
-                var point = pane.PointToScreen(new Point(pane.ActualWidth - 31, 16));
-                var red = await Paint(Brushes.Red);
-                var blue = await Paint(Brushes.Blue);
-                Assert.True(red.R > blue.R + 50 && blue.B > red.B + 50, $"{theme}: {red}, {blue}");
-                Assert.Equal(1, pane.Opacity);
-                var black = await Paint(Brushes.Black);
-                var white = await Paint(Brushes.White);
-                output.WriteLine($"{theme} dropdown over black/white: {black} / {white}");
-                Assert.InRange(white.G - black.G, 50, 75);
-                var seam = probe.PointFromScreen(point).X / probe.ActualWidth;
-                var edge = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
-                edge.GradientStops.Add(new GradientStop(Colors.Red, seam));
-                edge.GradientStops.Add(new GradientStop(Colors.Blue, seam));
-                await Paint(edge);
-                var left = ScreenColor(point, -3);
-                var right = ScreenColor(point, 3);
-                Assert.True(left.B > red.B + 1 && right.R > blue.R + 1,
-                    $"{theme}: red {red}, left edge {left}, right edge {right}, blue {blue}");
-                h.Vm.BackgroundMode = BackdropMode.Solid;
-                Assert.Equal(await Paint(Brushes.Red), await Paint(Brushes.Blue));
-                combo.IsDropDownOpen = false;
-
-                async Task<Color> Paint(Brush brush)
-                {
-                    probe.Background = brush;
-                    await UiThread.Drain();
-                    await Task.Delay(200);
-                    return ScreenColor(point);
-                }
-            }
+            if (predicate())
+                return;
+            await Task.Delay(20);
         }
-        finally
-        {
-            main.Close();
-            await UiThread.Drain();
-            behind.Close();
-        }
-    });
-
-    private const int SampleRadius = 128;
-
-    private static Color ScreenColor(Point point, int offsetX = 0) => CaptureRow(point)[SampleRadius + offsetX];
-
-    [DllImport("user32.dll")] private static extern nint GetDC(nint hwnd);
-    [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint command);
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint hwnd, int index);
-    [DllImport("user32.dll")] private static extern bool IsWindow(nint hwnd);
-    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
-    [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
-    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out NativeRect bounds);
-    [DllImport("user32.dll")] private static extern int ReleaseDC(nint hwnd, nint dc);
-    [DllImport("gdi32.dll")] private static extern int GetPixel(nint dc, int x, int y);
-    [DllImport("dwmapi.dll")] private static extern int DwmFlush();
-    // 一次复制包含边缘及其模糊邻域的同一帧，避免比较不同合成帧的像素。
-    private static (Color Color, int EdgeWidth) SampleGlass(Point sample, Point edge)
-    {
-        var row = CaptureRow(edge);
-        var red = row.Skip(SampleRadius - 96).Take(193).Select(c => c.R).ToArray();
-        var range = red[0] - red[^1];
-        var first = Array.FindIndex(red, r => r <= red[^1] + range * 0.9);
-        var last = Array.FindIndex(red, r => r <= red[^1] + range * 0.1);
-        return (row[SampleRadius + (int)sample.X - (int)edge.X], last - first);
+        Assert.True(predicate(), failure?.Invoke());
     }
 
-    private static Color[] CaptureRow(Point center)
+    private static uint ReadPixel(NativePoint pixel)
     {
-        const int size = 2 * SampleRadius + 1;
-        DwmFlush();
-        var screen = GetDC(0);
-        var copy = CreateCompatibleDC(screen);
-        var bitmap = CreateCompatibleBitmap(screen, size, size);
-        var previous = SelectObject(copy, bitmap);
-        try
-        {
-            Assert.True(BitBlt(copy, 0, 0, size, size, screen, (int)center.X - SampleRadius, (int)center.Y - SampleRadius, 0x40CC0020));
-            var row = new Color[size];
-            for (var x = 0; x < size; x++)
-            {
-                var rgb = GetPixel(copy, x, SampleRadius);
-                Assert.NotEqual(-1, rgb);
-                row[x] = Color.FromRgb((byte)rgb, (byte)(rgb >> 8), (byte)(rgb >> 16));
-            }
-            return row;
-        }
-        finally
-        {
-            SelectObject(copy, previous);
-            DeleteObject(bitmap);
-            DeleteDC(copy);
-            ReleaseDC(0, screen);
-        }
+        nint dc = GetDC(0);
+        try { return GetPixel(dc, pixel.X, pixel.Y); }
+        finally { ReleaseDC(0, dc); }
     }
-    [DllImport("gdi32.dll")] private static extern nint CreateCompatibleDC(nint dc);
-    [DllImport("gdi32.dll")] private static extern nint CreateCompatibleBitmap(nint dc, int width, int height);
-    [DllImport("gdi32.dll")] private static extern nint SelectObject(nint dc, nint obj);
-    [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint obj);
-    [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint dc);
-    [DllImport("gdi32.dll")] private static extern bool BitBlt(nint dest, int x, int y, int width, int height, nint src, int sx, int sy, int rop);
-    [DllImport("user32.dll", EntryPoint = "PostMessageW")] private static extern bool PostMessage(nint hwnd, int message, nint wParam, nint lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ClientToScreen(nint hwnd, ref NativePoint pixel);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetDC(nint hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern nint WindowFromPoint(NativePoint pixel);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetAncestor(nint window, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(nint hwnd, nint dc);
+
+    [DllImport("gdi32.dll")]
+    private static extern uint GetPixel(nint dc, int x, int y);
 }

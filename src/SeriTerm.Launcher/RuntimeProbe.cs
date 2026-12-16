@@ -9,7 +9,7 @@ internal sealed record RuntimeProbeResult(bool Satisfied, string? Version, strin
 }
 
 /// <summary>
-/// 查目标机器上有没有能跑得动主程序的 .NET 桌面运行时（Microsoft.WindowsDesktop.App）。
+/// 查目标机器上有没有能跑得动主程序的 .NET 运行时（Microsoft.NETCore.App）。
 ///
 /// 判定标准与主程序 <c>SeriTerm.runtimeconfig.json</c> 里的 <c>rollForward: Major</c> 一致：
 /// ・有 8.x（含 8.0.x 任意补丁）→ 满足，宿主会挑最低的那个 8.x；
@@ -20,14 +20,14 @@ internal sealed record RuntimeProbeResult(bool Satisfied, string? Version, strin
 ///   1. 环境变量 SERITERM_DOTNET_ROOT —— 用户/便携场景明确指定了运行时目录，此时只认它；
 ///   2. DOTNET_ROOT_X64 / DOTNET_ROOT —— 官方宿主自己的覆盖变量，尊重它；
 ///   3. 注册表 HKLM\SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedfx\… —— 官方记录安装版本的地方；
-///   4. %ProgramFiles%\dotnet\shared\Microsoft.WindowsDesktop.App\<版本> —— 最笨但最不会漏。
+///   4. %ProgramFiles%\dotnet\shared\Microsoft.NETCore.App\<版本> —— 最笨但最不会漏。
 ///
 /// 注意这里只是"先看一眼、省得白弹一次安装提示"：真正决定用哪套运行时的是主程序自己的宿主，
 /// 所以这里宁可宽松（说"有"）也不要过严——真没有的话宿主会自己报错，而漏判只会让用户白装一次。
 /// </summary>
 internal static class RuntimeProbe
 {
-    internal const string FrameworkName = "Microsoft.WindowsDesktop.App";
+    internal const string FrameworkName = "Microsoft.NETCore.App";
 
     private const int MinimumMajor = 8;
 
@@ -97,7 +97,7 @@ internal static class RuntimeProbe
             $"注册表与 {programFiles}\\dotnet\\shared 下都没有 {FrameworkName} 的 {MinimumMajor}.x 及以上版本");
     }
 
-    /// <summary>扫 <c>&lt;root&gt;\shared\Microsoft.WindowsDesktop.App\&lt;版本&gt;</c>；目录不存在返回 null。</summary>
+    /// <summary>扫 <c>&lt;root&gt;\shared\Microsoft.NETCore.App\&lt;版本&gt;</c>；目录不存在返回 null。</summary>
     private static string? ScanDotnetRoot(string root)
     {
         var versions = ScanSharedFolder(root);

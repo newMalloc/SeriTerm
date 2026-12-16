@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text;
-using System.Windows.Threading;
+using Microsoft.UI.Dispatching;
+using SeriTerm.App.Common;
 using SeriTerm.App.ViewModels;
 using SeriTerm.Core.Framing;
 using SeriTerm.Core.Logging;
@@ -14,6 +15,36 @@ namespace SeriTerm.App.Tests;
 
 public sealed class WorkspaceTests
 {
+    [Fact]
+    public Task SavedLogPathCopiesAndNoticesExpire() => UiThread.Run(async () =>
+    {
+        await using var h = new AppHarness();
+        h.Vm.Log.Append([new DisplayLine(0, DateTime.Now, LineDirection.Rx, [0x41], "saved")]);
+        h.Dialogs.SavePath = Path.Combine(h.DirectoryPath, "完整日志.log");
+        var copied = new List<string>();
+        h.Vm.ClipboardWriter = text =>
+        {
+            copied.Add(text);
+            return Task.FromResult((true, 0));
+        };
+
+        await h.Vm.SaveLogCommand.ExecuteAsync(null);
+        Assert.Equal("完整日志.log", Assert.Single(copied));
+        Assert.Equal(h.Dialogs.SavePath, h.Vm.SavedLogPathText);
+        Assert.EndsWith("文件名已复制", h.Vm.StatusDetailSuffix);
+        await Task.Delay(3300);
+        Assert.Equal(string.Empty, h.Vm.StatusDetailSuffix);
+        Assert.Equal(h.Dialogs.SavePath, h.Vm.SavedLogPathText);
+
+        await h.Vm.CopySavedLogPathAsync();
+        Assert.Equal(h.Dialogs.SavePath, copied.Last());
+        Assert.EndsWith("路径已复制", h.Vm.StatusDetailSuffix);
+        h.Vm.StatusDetail = "其他状态";
+        await Task.Delay(3300);
+        Assert.Equal("其他状态", h.Vm.StatusDetail);
+        Assert.Equal(string.Empty, h.Vm.SavedLogPathText);
+    });
+
     [Fact]
     public Task OpenConnectionAppliesPresetToPortAndAllSerialParameters() => UiThread.Run(async () =>
     {
@@ -116,7 +147,7 @@ public sealed class WorkspaceTests
         };
         h.Vm.TogglePauseCommand.Execute(null);
         await replayed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Single(h.Vm.Log.Lines.Where(l => l.Direction == LineDirection.Rx));
+        Assert.Single(h.Vm.Log.Lines, l => l.Direction == LineDirection.Rx);
         // Resume adds one system line, but must not append the received frame again.
         Assert.Equal(before + 1, (await ReadJournal(h)).TotalFrames);
         await h.Vm.DisposeAsync();
@@ -135,19 +166,19 @@ public sealed class WorkspaceTests
 
         const int frameCount = 1600;
         var frames = Enumerable.Range(0, frameCount).Select(i => $"frame {i:D4}").ToArray();
-        var dispatcher = Dispatcher.CurrentDispatcher;
+        var dispatcher = DispatcherQueue.GetForCurrentThread();
 
         // Queue a receive update first, as if bytes arrived just before the user clicked Pause.
         h.Transport.Receive(Encoding.UTF8.GetBytes(string.Join("\r\n", frames) + "\r\n"));
-        await dispatcher.InvokeAsync(() =>
+        await dispatcher.EnqueueAsync(() =>
         {
             h.Vm.TogglePauseCommand.Execute(null);
             Assert.True(h.Vm.IsPaused);
             Assert.Equal("already visible", Assert.Single(h.Vm.Log.Lines).Text);
-        }, DispatcherPriority.Input);
+        }, DispatcherQueuePriority.Normal);
 
         h.Transport.Receive("while paused\r\n"u8.ToArray());
-        var saving = await dispatcher.InvokeAsync(() => h.Vm.SaveLogCommand.ExecuteAsync(null), DispatcherPriority.Input);
+        var saving = await dispatcher.EnqueueAsync(() => h.Vm.SaveLogCommand.ExecuteAsync(null));
         await saving;
         var saved = Assert.Single(await File.ReadAllLinesAsync(h.Dialogs.SavePath));
         Assert.EndsWith("[Rx] already visible", saved);
@@ -312,7 +343,7 @@ public sealed class WorkspaceTests
         Assert.NotEmpty(h.Vm.ReceiveValidationText);
         h.Transport.Receive(Encoding.UTF8.GetBytes("first\r\nsecond"));
         await UiThread.Drain();
-        Assert.Single(h.Vm.Log.Lines.Where(l => l.Direction == LineDirection.Rx));
+        Assert.Single(h.Vm.Log.Lines, l => l.Direction == LineDirection.Rx);
         Assert.Equal("first", h.Vm.Log.Lines.Last(l => l.Direction == LineDirection.Rx).Text);
     });
 

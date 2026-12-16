@@ -31,6 +31,12 @@ public sealed class AppSettings
 
     public double WindowHeight { get; set; } = 800;
 
+    public string? WindowDisplayDevice { get; set; }
+
+    // 普通窗口左上角相对于该屏幕工作区的位置，单位为 DIP。
+    public double WindowOffsetX { get; set; }
+    public double WindowOffsetY { get; set; }
+
     public bool WindowMaximized { get; set; }
 
     public bool WindowTopmost { get; set; }
@@ -180,9 +186,15 @@ public sealed class JsonSettingsStore : ISettingsStore
 
     public string FilePath { get; }
 
-    public JsonSettingsStore() : this(File.Exists(Path.Combine(AppContext.BaseDirectory, "SeriTerm.portable"))
-        ? Path.Combine(AppContext.BaseDirectory, "data")
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SeriTerm")) { }
+    public JsonSettingsStore() : this(GetDefaultDirectory()) { }
+
+    private static string GetDefaultDirectory()
+    {
+        var executableDirectory = Path.GetDirectoryName(AppInfo.PublicExecutablePath) ?? AppContext.BaseDirectory;
+        return File.Exists(Path.Combine(executableDirectory, "SeriTerm.portable"))
+            ? Path.Combine(executableDirectory, "data")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SeriTerm");
+    }
 
     public JsonSettingsStore(string directory)
     {

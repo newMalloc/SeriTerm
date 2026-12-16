@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Windows;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace SeriTerm.App.Common;
 
@@ -79,7 +79,10 @@ public static class ClipboardText
         {
             try
             {
-                Clipboard.SetDataObject(text, true);
+                var data = new DataPackage();
+                data.SetText(text);
+                Clipboard.SetContent(data);
+                Clipboard.Flush();
                 return true;
             }
             catch (ExternalException)

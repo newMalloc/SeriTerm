@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.IO;
-using System.Windows;
-using System.Windows.Threading;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using SeriTerm.App.Common;
 using SeriTerm.App.Services;
 using SeriTerm.App.ViewModels;
 using SeriTerm.Core.Framing;
@@ -14,19 +16,33 @@ namespace SeriTerm.App.Tests;
 
 internal static class UiThread
 {
-    private static readonly Task<Dispatcher> Ready = Start();
+    private static readonly Task<DispatcherQueue> Ready = Start();
+    private static Window? _keepAliveWindow;
 
-    private static Task<Dispatcher> Start()
+    private static Task<DispatcherQueue> Start()
     {
-        var ready = new TaskCompletionSource<Dispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ready = new TaskCompletionSource<DispatcherQueue>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
-            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/SeriTerm;component/Themes/Shared.xaml", UriKind.Relative) });
-            app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/SeriTerm;component/Themes/Dark.xaml", UriKind.Relative) });
-            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
-            ready.SetResult(Dispatcher.CurrentDispatcher);
-            Dispatcher.Run();
+            try
+            {
+                RuntimeHelpers.RunModuleConstructor(typeof(App).Module.ModuleHandle);
+                WinRT.ComWrappersSupport.InitializeComWrappers();
+                Application.Start(initialization =>
+                {
+                    try
+                    {
+                        var queue = DispatcherQueue.GetForCurrentThread();
+                        SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
+                        _ = new App(launchWorkspace: false);
+                        // Closing a test's window must leave the dispatcher available for the next test.
+                        _keepAliveWindow = new Window();
+                        ready.SetResult(queue);
+                    }
+                    catch (Exception ex) { ready.TrySetException(ex); }
+                });
+            }
+            catch (Exception ex) { ready.TrySetException(ex); }
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
@@ -36,10 +52,11 @@ internal static class UiThread
     public static async Task Run(Func<Task> test)
     {
         var dispatcher = await Ready.WaitAsync(TimeSpan.FromSeconds(20));
-        await (await dispatcher.InvokeAsync(test)).WaitAsync(TimeSpan.FromSeconds(30));
+        await (await dispatcher.EnqueueAsync(test)).WaitAsync(TimeSpan.FromSeconds(30));
     }
 
-    public static async Task Drain() => await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+    public static Task Drain() => DispatcherQueue.GetForCurrentThread()
+        .EnqueueAsync(static () => { }, DispatcherQueuePriority.Low);
 }
 
 internal sealed class AppHarness : IAsyncDisposable
@@ -62,6 +79,7 @@ internal sealed class AppHarness : IAsyncDisposable
         Theme.Apply(ThemeMode.Dark);
         Vm = new MainViewModel(Transport, new PortFriendlyNameProvider(), Notifier,
             new MemorySettings(settings), Theme, Dialogs, NullLogger<MainViewModel>.Instance);
+        if (logging) Vm.StartWorkspaceServices();
     }
 
     public async Task Connect()
@@ -123,14 +141,14 @@ internal sealed class FakeNotifier : IUserNotifier
     public List<string> Errors { get; } = [];
     public void ShowError(string title, string message) => Errors.Add(title + ": " + message);
     public void ShowInfo(string title, string message) { }
-    public string? AskText(string title, string prompt, string defaultValue) => null;
+    public Task<string?> AskTextAsync(string title, string prompt, string defaultValue) => Task.FromResult<string?>(null);
 }
 
 internal sealed class FakeDialogs : IFileDialogService
 {
     public string? OpenPath { get; set; }
     public string? SavePath { get; set; }
-    public string? AskOpenFile(string filter, string title) => OpenPath;
-    public string? AskSaveFile(string defaultFileName, string filter, string title) => SavePath;
-    public string? AskFolder(string title, string? initialDirectory = null) => null;
+    public Task<string?> AskOpenFileAsync(string filter, string title) => Task.FromResult(OpenPath);
+    public Task<string?> AskSaveFileAsync(string defaultFileName, string filter, string title) => Task.FromResult(SavePath);
+    public Task<string?> AskFolderAsync(string title, string? initialDirectory = null) => Task.FromResult<string?>(null);
 }

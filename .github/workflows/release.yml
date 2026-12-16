@@ -1,8 +1,8 @@
 name: Release
 
 # 打 v* 标签时发布两个产物，并挂到同名 GitHub Release：
-#   · 小体积启动器（约 4 MB）：不含运行时；机器上没有 .NET 桌面运行时时会先帮用户装好再启动
-#   · 自包含完整版（约 67 MB）：运行时都在 exe 里，离线/内网可用
+#   · 启动器：包含 Windows App SDK，按需下载安装 .NET 运行时
+#   · 自包含完整版：随 exe 打包两个运行时
 on:
   push:
     tags: [ 'v*' ]
@@ -83,18 +83,14 @@ jobs:
 
           - 大小：$($boot.Length) 字节（$bootMb MB）
           - SHA256：``$bootHash``
-          - 本身不含 .NET 运行时，因此在没装运行时的机器上也能双击运行：
-            启动时会检查 .NET 8 桌面运行时，已装就直接启动；没装会先问一句，
-            同意后从微软官方站点下载官方安装包（校验数字签名）并安装，装完自动继续启动。
-          - 已经装过 .NET 8/9/10 桌面运行时的机器，只下载这 $bootMb MB；
-            没有任何 .NET 的机器需要额外下载约 56 MB 的官方运行时安装包（装一次，之后所有 .NET 程序共用）。
+          - 包含 WinUI 3 应用和 Windows App SDK。启动时检查 .NET，缺少兼容版本时会询问是否下载。
+            同意后，从微软官网下载并校验安装程序的数字签名，安装完成后自动启动。
 
           **2. ``$($full.Name)`` —— 离线/内网用，$fullMb MB**
 
           - 大小：$($full.Length) 字节（$fullMb MB）
           - SHA256：``$fullHash``
-          - 运行时整套打包在 exe 里，不联网、不装任何东西，下载后直接双击运行。
-            首次启动需要自解压到临时目录，会比常规安装版稍慢一点。
+          - 包含 .NET 和 Windows App SDK，双击即可运行。首次启动会解压依赖。
 
           ### 系统要求
 
@@ -109,8 +105,7 @@ jobs:
 
           ### 许可
 
-          MIT License。运行时依赖 CommunityToolkit.Mvvm、Microsoft.Extensions.*、System.IO.Ports、
-          System.Management，均为 MIT 许可。
+          SeriTerm 源代码采用 MIT License。Windows App SDK 组件适用微软软件许可条款。
           "@
 
           Set-Content -Path release-notes.md -Encoding utf8NoBOM -Value $notes

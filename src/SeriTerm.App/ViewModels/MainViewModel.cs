@@ -4,12 +4,10 @@ using System.Globalization;
 using System.IO;
 using System.IO.Ports;
 using System.Text;
-using System.Windows;
-using System.Windows.Interop;
-using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
+using Microsoft.UI.Dispatching;
 using SeriTerm.App.Common;
 using SeriTerm.App.Services;
 using SeriTerm.Core.Documents;
@@ -66,7 +64,7 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     private readonly IFileDialogService _fileDialogs;
     private readonly ILogger<MainViewModel> _logger;
     private readonly AppSettings _settings;
-    private readonly Dispatcher _dispatcher;
+    private readonly DispatcherQueue _dispatcher;
 
     private readonly object _pipelineLock = new();
     private readonly ReceiveProcessor _processor;
@@ -85,15 +83,16 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     /// <summary>当前日志落盘会话（M7）；未开启时为 null。</summary>
     private SessionLogger? _sessionLogger;
     private readonly List<Task> _closingLoggers = [];
+    private bool _workspaceServicesStarted;
 
     /// <summary>断帧间隔/分隔符输入防抖：避免每敲一个字符就重建断帧器并把挂起数据吐出来。</summary>
-    private readonly DispatcherTimer _receiveOptionsDebounce;
+    private readonly DispatcherQueueTimer _receiveOptionsDebounce;
 
     /// <summary>
     /// 波特率防抖：输入框每敲一个字符都会更新绑定，逐字符去改串口会先把链路打成乱码
     /// （"115200" 的中间态是 1、11、115…）。停下 400 ms 再写一次。
     /// </summary>
-    private readonly DispatcherTimer _baudRateDebounce;
+    private readonly DispatcherQueueTimer _baudRateDebounce;
 
     private CancellationTokenSource? _sendFileCts;
 
@@ -102,7 +101,19 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     private long _rxBytes;
     private long _txBytes;
 
-    private readonly DispatcherTimer _uiTimer;
+    private readonly DispatcherQueueTimer _uiTimer;
+    private readonly DispatcherQueueTimer _savedLogCopyTimer;
+    private string _savedLogPath = string.Empty;
+    private string _savedLogMessage = string.Empty;
+    private string _savedLogCopyNotice = string.Empty;
+    private readonly SemaphoreSlim _clipboardWriteGate = new(1, 1);
+
+    internal Func<string, Task<(bool Success, int Error)>> ClipboardWriter { get; set; } = text =>
+    {
+        var owner = App.CurrentWindow is { } window
+            ? WinRT.Interop.WindowNative.GetWindowHandle(window) : IntPtr.Zero;
+        return ClipboardText.TrySetAsync(text, owner);
+    };
 
     // 两个字段都由 _pipelineLock 保护。
     private bool _flushQueued;
@@ -125,7 +136,17 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
         _fileDialogs = fileDialogs;
         _logger = logger;
         _settings = settingsStore.Load();
-        _dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+        _dispatcher = DispatcherQueue.GetForCurrentThread()
+            ?? throw new InvalidOperationException("视图模型必须在界面线程上创建。");
+
+        _savedLogCopyTimer = _dispatcher.CreateTimer();
+        _savedLogCopyTimer.Interval = TimeSpan.FromSeconds(3);
+        _savedLogCopyTimer.IsRepeating = false;
+        _savedLogCopyTimer.Tick += (_, _) =>
+        {
+            if (StatusDetail == _savedLogCopyNotice)
+                StatusDetail = _savedLogMessage;
+        };
 
         Ports = [];
         BaudRateOptions =
@@ -153,25 +174,21 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
         _reconnect = new ReconnectSupervisor(_transport) { Enabled = AutoReconnect };
         _reconnect.StatusChanged += OnReconnectStatusChanged;
 
-        _receiveOptionsDebounce = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
-        {
-            Interval = TimeSpan.FromMilliseconds(400),
-        };
+        _receiveOptionsDebounce = _dispatcher.CreateTimer();
+        _receiveOptionsDebounce.Interval = TimeSpan.FromMilliseconds(400);
+        _receiveOptionsDebounce.IsRepeating = false;
         _receiveOptionsDebounce.Tick += (_, _) =>
         {
-            _receiveOptionsDebounce.Stop();
             ApplyReceiveOptions();
         };
 
         // 波特率防抖要早于 ApplySettingsToUi 建好：配置里若是"启动即打开"，
         // 后面任何一次 BaudRateText 赋值都不该碰到空定时器。
-        _baudRateDebounce = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
-        {
-            Interval = TimeSpan.FromMilliseconds(400),
-        };
+        _baudRateDebounce = _dispatcher.CreateTimer();
+        _baudRateDebounce.Interval = TimeSpan.FromMilliseconds(400);
+        _baudRateDebounce.IsRepeating = false;
         _baudRateDebounce.Tick += async (_, _) =>
         {
-            _baudRateDebounce.Stop();
             await ApplyBaudRateToOpenPortAsync().ConfigureAwait(true);
         };
 
@@ -185,18 +202,13 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
         // 兜底：配置里的值与字段默认值相同时属性通知不会触发，这里再同步一次
         _reconnect.Enabled = AutoReconnect;
 
-        // AI 接入（MCP）：控制面在这里建好并按配置决定是否开始监听（见 MainViewModel.Mcp.cs）
-        InitializeMcp();
-
         Log.SearchChanged += (_, _) => UpdateSearchStatus();
 
         _transport.StateChanged += OnTransportStateChanged;
         _transport.BytesReceived += OnBytesReceived;
 
-        _uiTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
-        {
-            Interval = UiRefreshInterval,
-        };
+        _uiTimer = _dispatcher.CreateTimer();
+        _uiTimer.Interval = UiRefreshInterval;
         _uiTimer.Tick += (_, _) => OnUiRefresh();
         _uiTimer.Start();
 
@@ -417,7 +429,7 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     private bool _applyingPreset;
 
     [RelayCommand]
-    private void SavePreset()
+    private async Task SavePresetAsync()
     {
         if (!TryBuildSettings(out var serial, out var error))
         {
@@ -425,7 +437,7 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var name = _notifier.AskText("保存预设", "预设名称：", SerialPreset.BuildDefaultName(serial));
+        var name = await _notifier.AskTextAsync("保存预设", "预设名称：", SerialPreset.BuildDefaultName(serial));
 
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -613,6 +625,21 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty]
     private string _statusDetail = string.Empty;
 
+    private bool IsSavedLogStatus => _savedLogMessage.Length > 0 &&
+        (StatusDetail == _savedLogMessage ||
+         (_savedLogCopyNotice.Length > 0 && StatusDetail == _savedLogCopyNotice));
+    public string StatusDetailPrefix => IsSavedLogStatus
+        ? _savedLogMessage[..^_savedLogPath.Length] : StatusDetail;
+    public string SavedLogPathText => IsSavedLogStatus ? _savedLogPath : string.Empty;
+    public string StatusDetailSuffix => IsSavedLogStatus ? StatusDetail[_savedLogMessage.Length..] : string.Empty;
+
+    partial void OnStatusDetailChanged(string value)
+    {
+        OnPropertyChanged(nameof(StatusDetailPrefix));
+        OnPropertyChanged(nameof(SavedLogPathText));
+        OnPropertyChanged(nameof(StatusDetailSuffix));
+    }
+
     [ObservableProperty]
     private string _rxText = "0 B";
 
@@ -678,13 +705,17 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     // ---------- 命令 ----------
 
-    public Task InitializeAsync()
+    internal void StartWorkspaceServices()
     {
-        return InitializeCoreAsync();
+        if (_disposed || _workspaceServicesStarted) return;
+        _workspaceServicesStarted = true;
+        RestartLogging();
+        InitializeMcp();
     }
 
-    private async Task InitializeCoreAsync()
+    public async Task InitializeAsync()
     {
+        StartWorkspaceServices();
         await UpdatePortsAsync(force: true).ConfigureAwait(true);
         if (_disposed) return;
         _portRefreshTimer.Start();
@@ -806,6 +837,7 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         UpdateSearchStatus();
         AddSystemLine("显示数据已清空。");
+        ResumeAutoScroll();
     }
 
     [RelayCommand]
@@ -819,7 +851,7 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         // 在文件对话框开始处理消息之前，固定点击保存时屏幕上的内容。
         var snapshot = Log.Lines.Select(line => (line.Timestamp, line.DirectionText, line.Text)).ToArray();
-        var path = _fileDialogs.AskSaveFile(
+        var path = await _fileDialogs.AskSaveFileAsync(
             $"SeriTerm_{DateTime.Now:yyyyMMdd_HHmmss}.log",
             "文本日志 (*.log)|*.log|所有文件 (*.*)|*.*",
             "保存显示数据");
@@ -839,21 +871,23 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
                     await writer.WriteLineAsync($"{line.Timestamp:HH:mm:ss.fff} [{line.DirectionText}] {line.Text}").ConfigureAwait(false);
             }).ConfigureAwait(true);
 
-            var savedMessage = $"已保存 {snapshot.Length:N0} 行到 {path}";
-            StatusDetail = savedMessage;
+            _savedLogCopyTimer.Stop();
+            _savedLogPath = path;
+            _savedLogMessage = $"已保存 {snapshot.Length:N0} 行到 {path}";
+            _savedLogCopyNotice = string.Empty;
+            StatusDetail = _savedLogMessage;
             try
             {
-                var owner = Application.Current?.MainWindow is { } window
-                    ? new WindowInteropHelper(window).Handle : IntPtr.Zero;
-                var (copied, error) = await ClipboardText.TrySetAsync(Path.GetFileName(path), owner);
+                var (copied, error) = await WriteClipboardAsync(Path.GetFileName(path));
                 if (!copied) _logger.LogWarning("复制已保存的文件名失败，Windows 错误码 {Error}", error);
-                if (StatusDetail == savedMessage)
-                    StatusDetail = savedMessage + (copied ? " · 文件名已复制" : " · 文件名复制失败");
+                if (StatusDetail == _savedLogMessage && _savedLogPath == path)
+                    ShowSavedLogCopyNotice(copied ? "文件名已复制" : "文件名复制失败");
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "复制已保存的文件名失败");
-                if (StatusDetail == savedMessage) StatusDetail = savedMessage + " · 文件名复制失败";
+                if (StatusDetail == _savedLogMessage && _savedLogPath == path)
+                    ShowSavedLogCopyNotice("文件名复制失败");
             }
         }
         catch (Exception ex)
@@ -861,6 +895,41 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
             _logger.LogError(ex, "保存显示数据失败");
             _notifier.ShowError("保存失败", ex.Message);
         }
+    }
+
+    internal async Task CopySavedLogPathAsync()
+    {
+        if (!IsSavedLogStatus) return;
+        var path = _savedLogPath;
+        try
+        {
+            var (copied, error) = await WriteClipboardAsync(path);
+            if (!copied) _logger.LogWarning("复制日志路径失败，Windows 错误码 {Error}", error);
+            if (IsSavedLogStatus && _savedLogPath == path)
+                ShowSavedLogCopyNotice(copied ? "路径已复制" : "路径复制失败");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "复制日志路径失败");
+            if (IsSavedLogStatus && _savedLogPath == path)
+                ShowSavedLogCopyNotice("路径复制失败");
+        }
+    }
+
+    private void ShowSavedLogCopyNotice(string notice)
+    {
+        if (_disposed) return;
+        _savedLogCopyTimer.Stop();
+        _savedLogCopyNotice = _savedLogMessage + " · " + notice;
+        StatusDetail = _savedLogCopyNotice;
+        _savedLogCopyTimer.Start();
+    }
+
+    private async Task<(bool Success, int Error)> WriteClipboardAsync(string text)
+    {
+        await _clipboardWriteGate.WaitAsync();
+        try { return await ClipboardWriter(text); }
+        finally { _clipboardWriteGate.Release(); }
     }
 
     [RelayCommand]
@@ -1127,9 +1196,9 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
                 : $"第 {Log.CurrentMatchIndex + 1} / 共 {Log.MatchCount} 条";
 
     [RelayCommand]
-    private void ChooseLogDirectory()
+    private async Task ChooseLogDirectoryAsync()
     {
-        var folder = _fileDialogs.AskFolder("选择日志保存目录", LogDirectory);
+        var folder = await _fileDialogs.AskFolderAsync("选择日志保存目录", LogDirectory);
 
         if (string.IsNullOrWhiteSpace(folder))
         {
@@ -1168,6 +1237,7 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private void RestartLogging()
     {
+        if (!_workspaceServicesStarted) return;
         StopLogging();
 
         if (!SaveLogToFile && !SaveRawLog)
@@ -1221,7 +1291,7 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private void OnReconnectStatusChanged(object? sender, ReconnectEventArgs e)
     {
-        _dispatcher.InvokeAsync(() =>
+        _dispatcher.TryEnqueue(() =>
         {
             if (_disposed) return;
             ReconnectStatusText = e.State == ReconnectState.Idle ? string.Empty : e.Message;
@@ -1486,7 +1556,7 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var path = _fileDialogs.AskOpenFile("所有文件 (*.*)|*.*", "选择要发送的文件");
+        var path = await _fileDialogs.AskOpenFileAsync("所有文件 (*.*)|*.*", "选择要发送的文件");
 
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -1545,7 +1615,7 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         // Take a consistent snapshot on the UI thread: mode, content and encoding
         // may all be edited while the timer is running on a worker thread.
-        var payload = await _dispatcher.InvokeAsync(() =>
+        var payload = await _dispatcher.EnqueueAsync(() =>
         {
             if (!TryBuildSendPayload(out var bytes, out var error)) throw new InvalidOperationException(error);
             return bytes;
@@ -1606,7 +1676,7 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     private void OnTimedSendFailed(object? sender, Exception exception)
     {
         var revision = _timedSendRevision;
-        _dispatcher.InvokeAsync(() =>
+        _dispatcher.TryEnqueue(() =>
         {
             if (_disposed || revision != _timedSendRevision) return;
             if (TimedSendEnabled)
@@ -1828,7 +1898,6 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
         SelectedLineEnding = LineEndingOptions.FirstOrDefault(o => o.Value == settings.SendLineEnding) ?? LineEndingOptions[0];
         TimedSendIntervalText = settings.TimedSendIntervalSeconds.ToString("0.##", CultureInfo.InvariantCulture);
 
-        // 日志目录要先于保存开关设置，因为开关变化会立刻用到目录
         LogDirectory = string.IsNullOrWhiteSpace(settings.LogDirectory)
             ? LogSessionOptions.DefaultDirectory
             : settings.LogDirectory;
@@ -1845,7 +1914,7 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
         BackgroundImagePath = settings.BackgroundImagePath;
         BackgroundImageOpacity = settings.BackgroundImageOpacity;
         GlassTransparency = settings.GlassTransparency;
-        GlassBlurLevel = settings.GlassBlurLevel == 1 && GlassBlurStep == 2 ? AppSettings.StrongGlassBlur : settings.GlassBlurLevel;
+        GlassBlurLevel = settings.GlassBlurLevel;
         BackgroundMode = settings.BackgroundMode ?? (settings.BlurBackground ? BackdropMode.Desktop : BackdropMode.Solid);
         TerminalLocalEcho = settings.TerminalLocalEcho;
         TerminalBackspaceSendsDel = settings.TerminalBackspaceSendsDel;
@@ -1884,12 +1953,12 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         if (queueFlush)
-            _dispatcher.InvokeAsync(FlushReceivedLines, DispatcherPriority.Background);
+            _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, FlushReceivedLines);
     }
 
     private void OnTransportStateChanged(object? sender, TransportStateChangedEventArgs e)
     {
-        _dispatcher.InvokeAsync(() =>
+        _dispatcher.TryEnqueue(() =>
         {
             if (_disposed) return;
             State = e.NewState;
@@ -2128,9 +2197,9 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     private void RecordTransmitted(byte[] payload, DateTime sentAt)
     {
         // 定时发送在后台线程触发，而写日志要碰绑定到界面的集合，必须切回界面线程
-        if (!_dispatcher.CheckAccess())
+        if (!_dispatcher.HasThreadAccess)
         {
-            _dispatcher.InvokeAsync(() => RecordTransmitted(payload, sentAt));
+            _dispatcher.TryEnqueue(() => RecordTransmitted(payload, sentAt));
             return;
         }
 
@@ -2147,9 +2216,9 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private void AddSystemLine(string message)
     {
-        if (!_dispatcher.CheckAccess())
+        if (!_dispatcher.HasThreadAccess)
         {
-            _dispatcher.InvokeAsync(() => AddSystemLine(message));
+            _dispatcher.TryEnqueue(() => AddSystemLine(message));
             return;
         }
 
@@ -2172,6 +2241,7 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
         _uiTimer.Stop();
         _receiveOptionsDebounce.Stop();
         _baudRateDebounce.Stop();
+        _savedLogCopyTimer.Stop();
         _sendFileCts?.Cancel();
 
         // 先关控制面：退出过程中不该还有新的 AI 请求进来碰已经释放的传输层

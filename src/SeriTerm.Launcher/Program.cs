@@ -7,8 +7,8 @@ namespace SeriTerm.Launcher;
 /// SeriTerm 的小体积启动器。
 ///
 /// ・启动器用 NativeAOT 编译，不依赖 .NET 运行时；
-/// ・框架依赖单文件程序体经 Brotli 压缩后内嵌；
-/// ・启动时先看机器上有没有能用的 .NET 桌面运行时：有就直接解包运行，
+/// ・内嵌 WinUI 3 应用与 Windows App SDK 运行时的 ZIP；
+/// ・启动时探测 .NET 运行时，有就直接解包运行，
 ///   没有就征得同意后自动下载并安装微软官方运行时，装完继续启动。
 ///
 /// 命令行（普通用户用不到，出问题时排障用）：
@@ -57,7 +57,7 @@ internal static class Program
 
     private static int RunApplication(string[] args)
     {
-        var probe = RuntimeProbe.Find();
+        var probe = ProbeRuntime();
         Diagnostics.Note($"运行时探测：{probe.Detail}");
 
         if (!probe.Satisfied)
@@ -66,7 +66,7 @@ internal static class Program
             {
                 case RuntimeInstallOutcome.Declined:
                     NativeMethods.ShowMessage(
-                        "SeriTerm 需要微软的 .NET 8 桌面运行时才能启动。\n\n" +
+                        "SeriTerm 需要微软的 .NET 8 运行时才能启动。\n\n" +
                         "装好之后重新打开本程序即可，只需要装这一次。",
                         "SeriTerm",
                         NativeMethods.MB_OK | NativeMethods.MB_ICONINFORMATION);
@@ -95,9 +95,7 @@ internal static class Program
             return ExitPayloadMissing;
         }
 
-        Launch(payload.ExePath, args, wait: IsMcpStdio(args));
-
-        return ExitOk;
+        return Launch(payload.ExePath, args, wait: IsMcpStdio(args));
     }
 
     /// <summary>
@@ -109,7 +107,7 @@ internal static class Program
         args.Any(a => string.Equals(a, "--mcp-stdio", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>把主程序拉起来。一般刻意不等它结束：启动器使命已完成，早点退出，任务管理器里只留一个 SeriTerm。</summary>
-    private static void Launch(string exePath, string[] args, bool wait = false)
+    private static int Launch(string exePath, string[] args, bool wait)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -140,18 +138,19 @@ internal static class Program
         }
 
         if (!wait && ShellProcessLauncher.TryStartWithShellIdentity(startInfo))
-            return;
+            return ExitOk;
 
         using var child = Process.Start(startInfo);
 
         if (!wait || child is null)
         {
-            return;
+            return ExitOk;
         }
 
         // 标准输入输出没有被重定向，子进程直接继承启动器的那一套句柄，
         // 也就是 AI 客户端的管道——这里只负责"别先死"。
         child.WaitForExit();
+        return child.ExitCode;
     }
 
     private static int RunDiagnose(string[] args)
@@ -159,13 +158,16 @@ internal static class Program
         var outputPath = ValueOf(args, "--diagnose-out");
 
         var report = Diagnostics.WriteReport(outputPath);
-        var probe = RuntimeProbe.Find();
+        var probe = ProbeRuntime();
 
         return probe.Satisfied && report is not null ? ExitOk : ExitRuntimeMissing;
     }
 
     private static int RunInstallOnly()
     {
+        if (PayloadBundle.IncludesDotNetRuntime)
+            return ExitOk;
+
         var probe = RuntimeProbe.Find();
 
         if (probe.Satisfied)
@@ -183,6 +185,10 @@ internal static class Program
             _ => ExitInstallFailed,
         };
     }
+
+    internal static RuntimeProbeResult ProbeRuntime() => PayloadBundle.IncludesDotNetRuntime
+        ? new RuntimeProbeResult(true, null, "此程序内置 .NET 运行时")
+        : RuntimeProbe.Find();
 
     private static bool HasSwitch(string[] args, string name) =>
         args.Any(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));

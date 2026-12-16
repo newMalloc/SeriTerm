@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
-using System.Windows;
-using System.Windows.Interop;
+using Microsoft.UI.Xaml;
+using WinRT.Interop;
 
 namespace SeriTerm.App.Services;
 
@@ -18,7 +18,7 @@ internal static class TitleBarTheme
 
     public static void Apply(Window window, bool dark)
     {
-        var handle = new WindowInteropHelper(window).Handle;
+        var handle = WindowNative.GetWindowHandle(window);
         if (handle == IntPtr.Zero)
         {
             return;
