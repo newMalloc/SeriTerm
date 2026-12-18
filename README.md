@@ -121,6 +121,12 @@ Release 正文取自 [CHANGELOG.md](CHANGELOG.md) 对应版本一节，缺失时
 - 便携模式：在程序同目录创建空文件 `SeriTerm.portable`，设置改存到同目录 `data/settings.json`，不覆盖原有用户配置。实时日志目录仍在界面单独选择，诊断日志仍在 AppData。
 - 历史记录最多保存 30 条，每条最多 8192 字符；草稿保存上限 65536 字符。
 
+## 🤝 贡献者
+
+感谢每一位为 SeriTerm 贡献代码、报告问题或提出建议的朋友。
+
+[![查看 SeriTerm 的代码贡献者](https://contrib.rocks/image?repo=newMalloc/SeriTerm)](https://github.com/newMalloc/SeriTerm/graphs/contributors)
+
 ## 许可
 
 [MIT](LICENSE)

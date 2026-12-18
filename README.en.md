@@ -122,6 +122,12 @@ section is missing, the workflow fails instead of publishing.
 - Both modes share the default settings. If you used a `SeriTerm.portable` marker, close the app, back up any existing settings, and copy `data/settings.json` to the path above.
 - Diagnostic log: `%AppData%\SeriTerm\ui-errors.log` (written only on failure)
 
+## 🤝 Contributors
+
+Thank you to everyone who contributes code, reports bugs, or suggests improvements to SeriTerm.
+
+[![View SeriTerm code contributors](https://contrib.rocks/image?repo=newMalloc/SeriTerm)](https://github.com/newMalloc/SeriTerm/graphs/contributors)
+
 ## License
 
 [MIT](LICENSE)
