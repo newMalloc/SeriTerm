@@ -1,10 +1,11 @@
-﻿# 发布 WinUI 3 的 win-x64 产物。默认生成启动器，-All 同时生成离线版。
+﻿# 默认生成安装版。-All 复用自包含目录生成安装包和离线便携版，并另行生成轻量启动器。
 param(
     [string]$OutputDir = 'artifacts/publish',
     [ValidateSet('win-x64')]
     [string]$Runtime = 'win-x64',
     [string]$Version,
     [switch]$Bootstrapper,
+    [switch]$Installer,
     [switch]$SelfContained,
     [switch]$FrameworkDependent,
     [switch]$All
@@ -15,7 +16,7 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 $appProject = Join-Path $projectRoot 'src/SeriTerm.App/SeriTerm.App.csproj'
 $launcherProject = Join-Path $projectRoot 'src/SeriTerm.Launcher/SeriTerm.Launcher.csproj'
 $output = New-Item -ItemType Directory -Path $OutputDir -Force
-$modes = @($Bootstrapper, $SelfContained, $FrameworkDependent, $All) | Where-Object { $_ }
+$modes = @($Bootstrapper, $Installer, $SelfContained, $FrameworkDependent, $All) | Where-Object { $_ }
 if ($modes.Count -gt 1) { throw '请选择一个发布模式。' }
 
 $tempRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
@@ -55,8 +56,29 @@ function Copy-ReleaseExe {
     Get-Item -LiteralPath $destination
 }
 
-function Publish-Launcher {
-    param([string]$Suffix, [switch]$IncludeDotNetRuntime)
+function Get-InstallerDependency([string]$FileName, [string]$Uri, [string]$Sha256) {
+    $cache = New-Item -ItemType Directory -Path (Join-Path $projectRoot 'artifacts/installer-tools') -Force
+    $file = Join-Path $cache.FullName $FileName
+    if (-not (Test-Path -LiteralPath $file) -or (Get-FileHash -LiteralPath $file).Hash -ne $Sha256) {
+        Invoke-WebRequest -Uri $Uri -OutFile $file -MaximumRetryCount 2
+        if ((Get-FileHash -LiteralPath $file).Hash -ne $Sha256) { throw "$FileName 校验失败" }
+    }
+    return $file
+}
+
+function Publish-Installer([string]$Payload) {
+    $compiler = Get-InstallerDependency 'inno673.zip' 'https://api.nuget.org/v3-flatcontainer/tools.innosetup/6.7.3/tools.innosetup.6.7.3.nupkg' 'F780898E402FF80612CC8D9FCB8C6E02932BD1CB4C900FFDAA31F9341CFB49F4'
+    $messages = Get-InstallerDependency 'ChineseSimplified.isl' 'https://raw.githubusercontent.com/kira-96/Inno-Setup-Chinese-Simplified-Translation/1ace6a485174288c7416d0979cc2db1f0990f95a/ChineseSimplified.isl' 'BC76580176CBA3303FB4B0EDFD4C65557CC57DAD09D1EFC3F8D16557C0F2D694'
+    $inno = Join-Path $staging 'inno'
+    [IO.Compression.ZipFile]::ExtractToDirectory($compiler, $inno)
+    $appVersion = Get-ArtifactVersion (Join-Path $Payload 'SeriTerm.exe')
+    & (Join-Path $inno 'tools/ISCC.exe') '/Q' "/O$($output.FullName)" "/DReleaseVersion=$appVersion" "/DPayload=$Payload" "/DChineseMessages=$messages" (Join-Path $PSScriptRoot 'SeriTerm.iss')
+    if ($LASTEXITCODE -ne 0) { throw "安装包编译失败，退出码 $LASTEXITCODE" }
+    Get-Item -LiteralPath (Join-Path $output.FullName "SeriTerm-$appVersion-$Runtime-setup.exe")
+}
+
+function Publish-Bundle {
+    param([string]$Suffix, [switch]$IncludeDotNetRuntime, [switch]$BuildInstaller, [switch]$SkipLauncher)
 
     $flavor = if ($IncludeDotNetRuntime) { 'full' } else { 'runtime-dependent' }
     $payload = Join-Path $staging "$flavor/payload"
@@ -71,6 +93,9 @@ function Publish-Launcher {
         }
     }
 
+    if ($BuildInstaller) { Publish-Installer $payload }
+    if ($SkipLauncher) { return }
+
     # 保留内部 SeriTerm.exe 与 SeriTerm.pri 的名称。外部下载文件可以重命名。
     $archive = Join-Path $staging "$flavor/SeriTerm.payload.zip"
     [System.IO.Compression.ZipFile]::CreateFromDirectory($payload, $archive,
@@ -83,12 +108,12 @@ function Publish-Launcher {
 }
 
 try {
-    if ($Bootstrapper -or $All -or $modes.Count -eq 0) {
-        Publish-Launcher -Suffix ''
+    if ($Bootstrapper -or $All) {
+        Publish-Bundle -Suffix ''
     }
 
-    if ($SelfContained -or $All) {
-        Publish-Launcher -Suffix '-full' -IncludeDotNetRuntime
+    if ($Installer -or $SelfContained -or $All -or $modes.Count -eq 0) {
+        Publish-Bundle -Suffix '-full' -IncludeDotNetRuntime -BuildInstaller:(!$SelfContained) -SkipLauncher:(!$All -and !$SelfContained)
     }
 
     if ($FrameworkDependent) {

@@ -33,7 +33,7 @@ public sealed partial class MainWindow : Window
     private bool _updatingBaudRate;
     private bool _active;
     private bool _closing;
-    private bool _aboutOpen;
+    private readonly SemaphoreSlim _dialogGate = new(1, 1);
     private nint _detachedImeWindow;
     private nint _savedImeContext;
 
@@ -336,26 +336,54 @@ public sealed partial class MainWindow : Window
 
     private async void ShowAbout()
     {
-        if (_aboutOpen || _closing || RootGrid.XamlRoot is null)
+        if (_dialogGate.CurrentCount == 0 || _closing || RootGrid.XamlRoot is null)
             return;
 
         CloseSettings();
-        _aboutOpen = true;
-        var dialog = new AboutWindow
-        {
-            XamlRoot = RootGrid.XamlRoot,
-            RequestedTheme = RootGrid.ActualTheme,
-        };
-        Grid.SetRowSpan(dialog, 3);
-        RootGrid.Children.Add(dialog);
+        await ShowDialogAsync(new AboutWindow());
+    }
+
+    internal async void ShowNotice(string title, string message, bool error)
+    {
         try
         {
-            await dialog.ShowAsync(ContentDialogPlacement.InPlace);
+            if (!_closing)
+                await ShowDialogAsync(new NoticeDialog(title, message, error));
+        }
+        catch (Exception ex)
+        {
+            App.WriteErrorLog(ex);
+            if (!_closing)
+                DialogNotifier.ShowNative(this, title, message, error);
+        }
+    }
+
+    // WinUI 同一窗口只能打开一个 ContentDialog，串口异步报错可能发生在其他弹窗期间。
+    internal async Task<ContentDialogResult> ShowDialogAsync(ContentDialog dialog)
+    {
+        await _dialogGate.WaitAsync();
+        try
+        {
+            if (_closing || RootGrid.XamlRoot is null)
+                return ContentDialogResult.None;
+            dialog.XamlRoot = RootGrid.XamlRoot;
+            dialog.RequestedTheme = RootGrid.ActualTheme;
+            Grid.SetRowSpan(dialog, 3);
+            RootGrid.Children.Add(dialog);
+            try
+            {
+                return await dialog.ShowAsync(ContentDialogPlacement.InPlace);
+            }
+            finally
+            {
+                RootGrid.Children.Remove(dialog);
+            }
         }
         finally
         {
-            RootGrid.Children.Remove(dialog);
-            _aboutOpen = false;
+            _dialogGate.Release();
+            if (!_closing)
+                UpdateTerminalInputMethod();
         }
     }
 
@@ -366,7 +394,7 @@ public sealed partial class MainWindow : Window
     {
         if (_closing)
             return true;
-        if (_aboutOpen)
+        if (_dialogGate.CurrentCount == 0)
             return false;
         if (control && !shift && key == CommaKey)
         {
@@ -449,7 +477,7 @@ public sealed partial class MainWindow : Window
 
     private void OnCharacterReceived(UIElement sender, CharacterReceivedRoutedEventArgs e)
     {
-        if (_closing || SettingsOpen || !_viewModel.TerminalMode || IsTextInputFocused())
+        if (_closing || _dialogGate.CurrentCount == 0 || SettingsOpen || !_viewModel.TerminalMode || IsTextInputFocused())
             return;
 
         int character = (int)e.Character;
@@ -521,7 +549,7 @@ public sealed partial class MainWindow : Window
     private void UpdateTerminalInputMethod()
     {
         nint focus = GetFocus();
-        nint terminalHwnd = !_closing && _active && _viewModel.TerminalMode && !SettingsOpen && !IsTextInputFocused()
+        nint terminalHwnd = !_closing && _dialogGate.CurrentCount != 0 && _active && _viewModel.TerminalMode && !SettingsOpen && !IsTextInputFocused()
             ? focus != 0 && (focus == _hwnd || IsChild(_hwnd, focus)) ? focus : _hwnd
             : 0;
 

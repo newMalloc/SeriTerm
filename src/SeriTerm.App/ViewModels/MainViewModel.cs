@@ -45,6 +45,8 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
     // 同时限制行数和文字量，避免少数很长的行占住一次刷新。
     private const int MaxLinesPerFlush = 600;
     private const int MaxCharactersPerFlush = 64 * 1024;
+    // HEX 每字节约占三个字符。不换行时只布局可见行，积压时一次推进约一屏，减少重复绘制搜索高亮。
+    private const int MaxUnwrappedHexCharactersPerFlush = 256 * 1024;
     private const int MaxPendingLines = 10_000;
     private const long MaxPendingMemoryBytes = 8L * 1024 * 1024;
 
@@ -2076,7 +2078,8 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
             var source = replaying ? _pausedBuffer : _pendingLines;
             if (source.Count == 0) return;
 
-            batch = TakeLogBatch(source);
+            batch = TakeLogBatch(source, HexDisplay && !LineWrap
+                ? MaxUnwrappedHexCharactersPerFlush : MaxCharactersPerFlush);
             if (!replaying)
                 foreach (var line in batch) _pendingMemoryBytes -= PendingLineSize(line);
             dropped = _pendingDroppedLines;
@@ -2104,7 +2107,7 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    private static List<DisplayLine> TakeLogBatch(Queue<DisplayLine> source)
+    private static List<DisplayLine> TakeLogBatch(Queue<DisplayLine> source, int characterBudget)
     {
         var batch = new List<DisplayLine>(Math.Min(source.Count, MaxLinesPerFlush));
         var characters = 0;
@@ -2112,7 +2115,7 @@ public partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             // 包含时间戳与换行，过长的单行也要能单独取出。
             var length = line.Text.Length + 20;
-            if (batch.Count > 0 && length > MaxCharactersPerFlush - characters) break;
+            if (batch.Count > 0 && length > characterBudget - characters) break;
             characters += length;
             batch.Add(source.Dequeue());
         }

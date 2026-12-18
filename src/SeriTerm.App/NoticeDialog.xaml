@@ -1,0 +1,32 @@
+<ContentDialog x:Class="SeriTerm.App.NoticeDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{ThemeResource PanelBackgroundBrush}"
+    BorderBrush="{ThemeResource PanelBorderBrush}" BorderThickness="1"
+    CornerRadius="{StaticResource OverlayCornerRadius}" Padding="0">
+    <ContentDialog.Resources>
+        <ResourceDictionary>
+            <Thickness x:Key="ContentDialogPadding">0</Thickness>
+        </ResourceDictionary>
+    </ContentDialog.Resources>
+    <Grid Width="424" Padding="24,22,24,20" RowDefinitions="Auto,*,Auto" RowSpacing="16">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+            <FontIcon x:Name="ErrorIcon" Glyph="&#xEA39;" FontSize="20" Foreground="{ThemeResource ErrorBrush}" />
+            <FontIcon x:Name="InfoIcon" Glyph="&#xE946;" FontSize="20" Foreground="{ThemeResource AccentTextBrush}" />
+            <TextBlock x:Name="Heading" Grid.Column="1" TextWrapping="Wrap" FontSize="19"
+                       Foreground="{ThemeResource ForegroundBrush}" FontWeight="SemiBold" />
+        </Grid>
+        <ScrollViewer Grid.Row="1" MaxHeight="300" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="16">
+                <TextBlock x:Name="Summary" TextWrapping="Wrap" LineHeight="22" IsTextSelectionEnabled="True"
+                           Foreground="{ThemeResource ForegroundBrush}" />
+                <Expander x:Name="Details" Header="详细信息" Background="{ThemeResource WindowBackgroundBrush}">
+                    <TextBlock x:Name="Diagnostic" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                               Foreground="{ThemeResource SubtleForegroundBrush}" FontSize="13" />
+                </Expander>
+            </StackPanel>
+        </ScrollViewer>
+        <Button Grid.Row="2" Content="确定" HorizontalAlignment="Right" Width="96"
+                Style="{StaticResource WorkspaceAccentButtonStyle}" Click="OnDismiss" x:Name="Dismiss" />
+    </Grid>
+</ContentDialog>

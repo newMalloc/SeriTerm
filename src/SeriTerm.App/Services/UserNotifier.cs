@@ -10,11 +10,11 @@ public interface IUserNotifier
     Task<string?> AskTextAsync(string title, string prompt, string defaultValue);
 }
 
-public sealed class MessageBoxNotifier : IUserNotifier
+public sealed class DialogNotifier : IUserNotifier
 {
     public Task<string?> AskTextAsync(string title, string prompt, string defaultValue)
-        => App.CurrentWindow?.RootElement.XamlRoot is { } root
-            ? TextPrompt.ShowAsync(root, title, prompt, defaultValue)
+        => App.CurrentWindow is { } window
+            ? TextPrompt.ShowAsync(window, title, prompt, defaultValue)
             : Task.FromResult<string?>(null);
 
     public void ShowError(string title, string message) => Show(title, message, error: true);
@@ -22,14 +22,10 @@ public sealed class MessageBoxNotifier : IUserNotifier
 
     private static void Show(string title, string message, bool error)
     {
-        var window = App.CurrentWindow;
-        if (window is { } && !window.DispatcherQueue.HasThreadAccess)
-        {
-            window.DispatcherQueue.TryEnqueue(() => ShowNative(window, title, message, error));
-            return;
-        }
-
-        ShowNative(window, title, message, error);
+        if (App.CurrentWindow is { } window)
+            window.DispatcherQueue.TryEnqueue(() => window.ShowNotice(title, message, error));
+        else
+            ShowNative(null, title, message, error);
     }
 
     internal static void ShowNative(Window? owner, string title, string message, bool error)

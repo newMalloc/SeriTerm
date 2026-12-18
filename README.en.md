@@ -6,23 +6,21 @@
 
 [简体中文](README.md) | **English**
 
-An open-source, portable serial tool for Windows. Send text or HEX, search logs, reconnect automatically, and connect AI clients to your serial data through MCP.
+An open-source Windows serial tool built with C#, WinUI 3 and .NET 8. Send text or HEX, search logs, reconnect automatically, and connect AI clients to your serial data through MCP.
 
-## Demo
-
-https://github.com/user-attachments/assets/29c80a35-9e77-477b-be4b-de2314c838ad
-
-[Watch on the web](https://newmalloc.github.io/SeriTerm/video/) · [Download the video](https://github.com/newMalloc/SeriTerm/releases/download/v1.2.3/SeriTerm-1.2.3-intro-1080p.mp4)
+![WinUI 3 workspace and log search with simulated data](docs/images/workspace-winui.png)
 
 ## Download
 
-Download from [Releases](https://github.com/newMalloc/SeriTerm/releases). Both files behave the same and are win-x64
-single-file builds, no installer required:
+Download the [latest release](https://github.com/newMalloc/SeriTerm/releases/latest) for Windows x64. For regular use, choose **`-setup.exe`** and launch directly from the Start menu.
 
 | File | Runtime | Use case |
 |---|---|---|
-| `SeriTerm-<version>-win-x64.exe` | Bundles the Windows App SDK and offers to install .NET if needed | General distribution |
-| `SeriTerm-<version>-win-x64-full.exe` | Bundled in the exe, no network access | Offline / air-gapped machines |
+| `SeriTerm-<version>-win-x64-setup.exe` | .NET and Windows App SDK included | Per-user offline installer with uninstaller |
+| `SeriTerm-<version>-win-x64.exe` | Windows App SDK included, offers to install .NET if needed | Smaller portable download |
+| `SeriTerm-<version>-win-x64-full.exe` | .NET and Windows App SDK included | Offline portable use |
+
+The installer defaults to `%LocalAppData%\Programs\SeriTerm`. When switching from portable to installed, pin the Start menu entry again and copy the updated MCP configuration if you use it.
 
 ## Features
 
@@ -70,10 +68,11 @@ single-file builds, no installer required:
 
 **UI**
 
-![SeriTerm v1.2.3 dark workspace with compact sending](docs/images/workspace-dark.png)
-
+- Toggle line numbers, timestamps, wrapping, HEX and auto-scroll in the left sidebar. Monitor, position, size and maximized state are restored on launch.
 - Switch between dark and light themes at runtime, with a custom title bar and a choice of solid, frosted glass, or image backgrounds.
 - Open About from Settings or press <kbd>F1</kbd> to see the version, commit, runtime, and repository links.
+
+[Older feature demo (v1.2.3, previous UI)](https://newmalloc.github.io/SeriTerm/video/)
 
 ## Requirements
 
@@ -100,24 +99,27 @@ its guard rails; before a release, run `pwsh -File tools/mcp-smoke.ps1 -Exe <exe
 ## Packaging
 
 ```powershell
-pwsh -File tools/publish.ps1                     # launcher (default, for distribution)
-pwsh -File tools/publish.ps1 -All                # launcher + self-contained full build
-pwsh -File tools/publish.ps1 -SelfContained      # self-contained full build only
+pwsh -File tools/publish.ps1                     # installer (default)
+pwsh -File tools/publish.ps1 -All                # installer and both portable builds
+pwsh -File tools/publish.ps1 -Bootstrapper       # smaller portable build
+pwsh -File tools/publish.ps1 -SelfContained      # offline portable build
 pwsh -File tools/publish.ps1 -FrameworkDependent # framework-dependent folder (local dev)
 ```
 
-The launcher is a native exe built with
+The first installer build downloads and verifies the pinned Inno Setup compiler and Chinese translation.
+The portable launcher is a native exe built with
 [NativeAOT](https://learn.microsoft.com/dotnet/core/deploying/native-aot/). It extracts the WinUI 3 application and
 Windows App SDK runtime to `%LocalAppData%\SeriTerm\app\<version-fingerprint>\` on first launch and offers to install
 .NET when needed. The offline build is a self-extracting single EXE.
 
-Pushing a `v*` tag makes [release.yml](.github/workflows/release.yml) build with `-All` and attach both exes to the
+Pushing a `v*` tag makes [release.yml](.github/workflows/release.yml) build with `-All`, check that CI passed for the same commit on main and attach all three files to the
 matching Release. The release body is taken from the corresponding section of [CHANGELOG.md](CHANGELOG.md); if that
 section is missing, the workflow fails instead of publishing.
 
 ## Configuration
 
 - Settings: `%AppData%\SeriTerm\settings.json`
+- Both modes share the default settings. If you used a `SeriTerm.portable` marker, close the app, back up any existing settings, and copy `data/settings.json` to the path above.
 - Diagnostic log: `%AppData%\SeriTerm\ui-errors.log` (written only on failure)
 
 ## License

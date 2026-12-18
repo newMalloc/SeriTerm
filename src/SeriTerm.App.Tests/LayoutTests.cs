@@ -20,6 +20,43 @@ namespace SeriTerm.App.Tests;
 
 public sealed class LayoutTests
 {
+    [Theory]
+    [InlineData(ElementTheme.Dark)]
+    [InlineData(ElementTheme.Light)]
+    public Task SerialErrorUsesWorkspaceThemeAndKeepsDetailsSelectable(ElementTheme theme) => UiThread.Run(async () =>
+    {
+        await using var harness = new AppHarness();
+        var window = new MainWindow(harness.Vm, harness.Theme);
+        try
+        {
+            window.Activate();
+            window.RootElement.RequestedTheme = theme;
+            await UiThread.Drain();
+            var notice = new NoticeDialog("打开 COM1 失败",
+                "驱动可能不支持当前波特率 1000000。可先改为 115200 重试。如果仍无法连接，请检查 USB 连接和串口驱动。\n\n详细信息：IOException: 参数错误。", true);
+            var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            notice.Opened += (_, _) => opened.SetResult();
+            var showing = window.ShowDialogAsync(notice);
+            await opened.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            Assert.Equal(theme, notice.ActualTheme);
+            Assert.False(window.HandleKey(VirtualKey.F6));
+            Assert.False(harness.Vm.IsPaused);
+            var details = Assert.IsType<Expander>(notice.FindName("Details"));
+            Assert.False(details.IsExpanded);
+            Assert.DoesNotContain("IOException", Assert.IsType<TextBlock>(notice.FindName("Summary")).Text);
+            details.IsExpanded = true;
+            var diagnostic = Assert.IsType<TextBlock>(details.Content);
+            Assert.True(diagnostic.IsTextSelectionEnabled);
+            Assert.Contains("IOException", diagnostic.Text);
+            notice.Hide();
+            await showing;
+        }
+        finally
+        {
+            await CloseWindowAsync(window);
+        }
+    });
+
     [Fact]
     public Task SendInputCentersSingleLineAndKeepsMultilineScrollable() => UiThread.Run(async () =>
     {

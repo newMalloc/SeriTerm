@@ -1,6 +1,7 @@
 name: Release
 
-# 打 v* 标签时发布两个产物，并挂到同名 GitHub Release：
+# 打 v* 标签时发布三个产物，并挂到同名 GitHub Release：
+#   · 安装版：当前用户安装，快捷方式直接启动自包含主程序
 #   · 启动器：包含 Windows App SDK，按需下载安装 .NET 运行时
 #   · 自包含完整版：随 exe 打包两个运行时
 on:
@@ -9,10 +10,11 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   publish:
-    name: 发布（启动器 + 自包含完整版 / win-x64）
+    name: 发布安装版和便携版（win-x64）
     runs-on: windows-latest
 
     steps:
@@ -26,7 +28,7 @@ jobs:
 
       # 启动器用 NativeAOT 编译，需要 MSVC 工具链；windows-latest 自带 VS 2022 + C++ 工作负载。
       # 自包含完整版同时产出，供不能联网装运行时的机器使用。
-      - name: 发布（启动器 + 自包含完整版）
+      - name: 构建安装版和便携版
         shell: pwsh
         run: ./tools/publish.ps1 -All -OutputDir artifacts/publish
 
@@ -34,8 +36,11 @@ jobs:
         shell: pwsh
         run: |
           # 产物文件名都带版本号（版本读自 exe 自身的版本资源）：
+          #   安装版   SeriTerm-<版本>-win-x64-setup.exe
           #   启动器   SeriTerm-<版本>-<RID>.exe
           #   完整版   SeriTerm-<版本>-<RID>-full.exe
+          $setup = Get-ChildItem artifacts/publish/SeriTerm-*-win-x64-setup.exe | Select-Object -First 1
+          if (-not $setup) { throw '缺少安装版' }
           $boot = Get-ChildItem artifacts/publish/SeriTerm-*-win-x64.exe | Select-Object -First 1
           $full = Get-ChildItem artifacts/publish/SeriTerm-*-win-x64-full.exe | Select-Object -First 1
           if (-not $boot) { throw '发布产物里没有启动器（SeriTerm-<版本>-<RID>.exe）' }
@@ -44,7 +49,7 @@ jobs:
           # 标签与产物版本必须一致，否则下载下来的文件名会撒谎。不一致时改 Directory.Build.props 的 <Version>。
           $tag = $env:GITHUB_REF_NAME
           $version = $tag -replace '^v', ''
-          foreach ($exe in @($boot, $full)) {
+          foreach ($exe in @($setup, $boot, $full)) {
             if (-not $exe.Name.StartsWith("SeriTerm-$version-", [StringComparison]::Ordinal)) {
               throw "标签 $tag 与产物版本对不上：产物是 $($exe.Name)。请先把 Directory.Build.props 的 <Version> 改成 $version 再打标签。"
             }
@@ -65,6 +70,8 @@ jobs:
           $body = (($lines[$start..$end]) -join "`n").Trim()
           if (-not $body) { throw "CHANGELOG.md 的 $tag 一节是空的。" }
 
+          $setupMb = [math]::Round($setup.Length / 1MB, 1)
+          $setupHash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash
           $bootMb = [math]::Round($boot.Length / 1MB, 2)
           $fullMb = [math]::Round($full.Length / 1MB, 1)
           $bootHash = (Get-FileHash $boot.FullName -Algorithm SHA256).Hash
@@ -77,18 +84,20 @@ jobs:
 
           ### 下载
 
-          两个产物功能完全一样，按你的情况选一个即可。文件名里的 $version 就是程序内显示的版本号。
+          **1. [安装版（推荐）](https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$($setup.Name)) · $setupMb MiB**
 
-          **1. ``$($boot.Name)`` —— 推荐，$bootMb MB**
+          - 自带 .NET 与 Windows App SDK，支持离线安装。安装后从开始菜单直接启动，无需每次经过便携启动器。
+          - 使用原有默认用户设置。曾使用 SeriTerm.portable 的用户可参考 README 迁移配置。
+          - SHA256：``$setupHash``
 
-          - 大小：$($boot.Length) 字节（$bootMb MB）
+          **2. ``$($boot.Name)`` —— 轻量便携版，$bootMb MiB**
+
           - SHA256：``$bootHash``
           - 包含 WinUI 3 应用和 Windows App SDK。启动时检查 .NET，缺少兼容版本时会询问是否下载。
             同意后，从微软官网下载并校验安装程序的数字签名，安装完成后自动启动。
 
-          **2. ``$($full.Name)`` —— 离线/内网用，$fullMb MB**
+          **3. ``$($full.Name)`` —— 离线便携版，$fullMb MiB**
 
-          - 大小：$($full.Length) 字节（$fullMb MB）
           - SHA256：``$fullHash``
           - 包含 .NET 和 Windows App SDK，双击即可运行。首次启动会解压依赖。
 
@@ -111,6 +120,23 @@ jobs:
           Set-Content -Path release-notes.md -Encoding utf8NoBOM -Value $notes
           Get-Content release-notes.md | Select-Object -First 12
 
+      - name: 确认同一提交的 CI 已通过
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $commit = git rev-parse HEAD
+          for ($attempt = 0; $attempt -lt 30; $attempt++) {
+            $run = gh run list --workflow ci.yml --commit $commit --branch main --limit 1 --json status,conclusion,url | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw '无法查询 CI' }
+            if ($run.status -eq 'completed') {
+              if ($run.conclusion -eq 'success') { exit 0 }
+              throw "CI 未通过，停止发布。$($run.url)"
+            }
+            Start-Sleep -Seconds 20
+          }
+          throw "未找到已通过的 main 分支 CI，请检查 $commit 后重试。"
+
       - name: 创建 Release 并上传产物
         shell: pwsh
         env:
@@ -118,4 +144,5 @@ jobs:
         run: |
           $boot = Get-ChildItem artifacts/publish/SeriTerm-*-win-x64.exe | Select-Object -First 1
           $full = Get-ChildItem artifacts/publish/SeriTerm-*-win-x64-full.exe | Select-Object -First 1
-          gh release create $env:GITHUB_REF_NAME $boot.FullName $full.FullName --title "SeriTerm $env:GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag
+          $setup = Get-ChildItem artifacts/publish/SeriTerm-*-win-x64-setup.exe | Select-Object -First 1
+          gh release create $env:GITHUB_REF_NAME $setup.FullName $boot.FullName $full.FullName --title "SeriTerm $env:GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag

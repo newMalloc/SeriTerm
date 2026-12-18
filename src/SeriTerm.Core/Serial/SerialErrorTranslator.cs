@@ -53,8 +53,9 @@ public static class SerialErrorTranslator
                 $"端口名 {settings.PortName} 不合法，请重新选择端口。",
 
             SerialFaultKind.DriverError =>
-                $"无法按当前参数打开 {settings.PortName}。常见原因：波特率 {settings.BaudRate} 不被该驱动支持（可先降到 115200 试）、" +
-                "驱动未安装或版本不匹配、USB 转串口被拔出。",
+                $"驱动可能不支持当前波特率 {settings.BaudRate}。" +
+                (settings.BaudRate > 115200 ? "可先改为 115200 重试。" : "请核对设备支持的波特率。") +
+                "如果仍无法连接，请检查 USB 连接和串口驱动。",
 
             _ => $"打开串口 {settings.PortName} 失败。",
         };

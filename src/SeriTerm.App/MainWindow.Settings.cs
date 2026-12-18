@@ -134,7 +134,7 @@ public sealed partial class MainWindow
     }
 
     private void ShowWallpaperError(string message)
-        => MessageBoxNotifier.ShowNative(this, "无法加载背景图片", message, error: true);
+        => ShowNotice("无法加载背景图片", message, error: true);
 
     private void ApplyBackdrop()
     {

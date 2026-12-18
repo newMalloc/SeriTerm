@@ -6,22 +6,22 @@
 
 [English](README.en.md) | **简体中文**
 
-Windows 串口调试工具，免安装、开源。支持文本和 HEX 收发、日志查找、自动重连，也可以通过 MCP 将串口数据交给 AI 客户端处理。
+基于 C#、WinUI 3 和 .NET 8 的开源 Windows 串口调试工具。支持文本和 HEX 收发、日志查找、自动重连，也可以通过 MCP 将串口数据交给 AI 客户端处理。
 
-## 演示
-
-https://github.com/user-attachments/assets/29c80a35-9e77-477b-be4b-de2314c838ad
-
-[网页版](https://newmalloc.github.io/SeriTerm/video/) · [下载视频](https://github.com/newMalloc/SeriTerm/releases/download/v1.2.3/SeriTerm-1.2.3-intro-1080p.mp4)
+![WinUI 3 工作台与日志搜索（模拟串口数据）](docs/images/workspace-winui.png)
 
 ## 下载
 
-从 [Releases](https://github.com/newMalloc/SeriTerm/releases) 下载。两个产物功能相同，均为 win-x64 单文件，无需安装：
+从 [最新发布](https://github.com/newMalloc/SeriTerm/releases/latest) 下载 Windows x64 版本。日常使用推荐 **`-setup.exe` 安装版**，自带运行时，安装后从开始菜单直接启动。
 
 | 产物 | 运行时 | 适用场景 |
 |---|---|---|
-| `SeriTerm-<版本>-win-x64.exe` | 自带 Windows App SDK，缺少 .NET 时可下载并安装 | 常规分发 |
-| `SeriTerm-<版本>-win-x64-full.exe` | 随 exe 打包，不联网 | 离线 / 内网分发 |
+| `SeriTerm-<版本>-win-x64-setup.exe` | 包含 .NET 和 Windows App SDK | 当前用户安装，支持离线安装与卸载 |
+| `SeriTerm-<版本>-win-x64.exe` | 自带 Windows App SDK，缺少 .NET 时可按提示安装 | 轻量便携版 |
+| `SeriTerm-<版本>-win-x64-full.exe` | 包含 .NET 和 Windows App SDK | 离线便携版 |
+
+安装版默认位于 `%LocalAppData%\Programs\SeriTerm`。两种便携版在首次启动或更新时解包。三者使用相同的串口和日志处理代码。
+从便携版切换到安装版后，如已固定任务栏图标，请从开始菜单重新固定。使用 MCP 时，在左栏重新复制配置以更新程序路径。
 
 ## 功能
 
@@ -67,10 +67,12 @@ https://github.com/user-attachments/assets/29c80a35-9e77-477b-be4b-de2314c838ad
 
 **界面**
 
-![SeriTerm v1.2.3 深色工作台与单行发送区](docs/images/workspace-dark.png)
-
-- 右上角齿轮或 `Ctrl+,` 打开设置。可调整收发编码、发送行尾、日志缓冲和字号，开启行号或保持屏幕常亮。「个性化设置」提供系统 / 浅色 / 深色主题、纯色 / 磨砂玻璃 / 自定义图片背景、日志字体和窗口置顶。
+- 左栏「接收与显示」可切换行号、时间戳、自动换行、HEX 显示和跟随最新。
+- 右上角齿轮或 `Ctrl+,` 打开设置，可直接调整编码、发送行尾、日志缓冲、字体、主题、背景、屏幕常亮和窗口置顶。
+- 关闭后记住显示器、位置、大小和最大化状态。串口报错跟随主题，可展开并复制详细信息。
 - 设置菜单的「关于 SeriTerm」或 <kbd>F1</kbd> 可查看版本号、提交号、运行时与仓库入口。
+
+[旧版功能演示（v1.2.3，界面已更新）](https://newmalloc.github.io/SeriTerm/video/)
 
 ## 环境要求
 
@@ -95,23 +97,26 @@ MCP 链路跨三个进程（AI 客户端 → `--mcp-stdio` 桥 → 界面进程�
 ## 发布
 
 ```powershell
-pwsh -File tools/publish.ps1                     # 启动器（默认，分发用）
-pwsh -File tools/publish.ps1 -All                # 启动器 + 自包含完整版
-pwsh -File tools/publish.ps1 -SelfContained      # 只出自包含完整版
+pwsh -File tools/publish.ps1                     # 安装版（默认）
+pwsh -File tools/publish.ps1 -All                # 安装版和两种便携版
+pwsh -File tools/publish.ps1 -Bootstrapper       # 轻量便携版
+pwsh -File tools/publish.ps1 -SelfContained      # 离线便携版
 pwsh -File tools/publish.ps1 -FrameworkDependent # 框架依赖目录（开发自用）
 ```
 
-启动器由 [NativeAOT](https://learn.microsoft.com/dotnet/core/deploying/native-aot/) 编译为原生 exe，
+首次构建安装版时，脚本下载并校验固定版本的 Inno Setup 编译器及简体中文翻译。
+便携启动器由 [NativeAOT](https://learn.microsoft.com/dotnet/core/deploying/native-aot/) 编译为原生 exe，
 启动器内嵌 WinUI 3 程序和 Windows App SDK 运行时，首次启动时解包到
 `%LocalAppData%\SeriTerm\app\<版本-内容摘要>\`。缺少 .NET 时，启动器会先询问是否下载安装。
 离线版是自解压单文件，双击即可运行。
 
-推送 `v*` 标签后，[release.yml](.github/workflows/release.yml) 以 `-All` 构建，并把两个 exe 附到同名 Release。
+推送 `v*` 标签后，[release.yml](.github/workflows/release.yml) 以 `-All` 构建，确认同一提交的 main 分支 CI 通过后，将三个 exe 附到同名 Release。
 Release 正文取自 [CHANGELOG.md](CHANGELOG.md) 对应版本一节，缺失时流程报错中止。
 
 ## 配置
 
 - 设置：`%AppData%\SeriTerm\settings.json`
+- 安装版沿用默认用户设置。若此前启用了便携模式，请先退出程序，备份已有设置，再将便携目录的 `data/settings.json` 复制到上述路径。
 - 诊断日志：`%AppData%\SeriTerm\ui-errors.log`（仅出错时写入）
 - 便携模式：在程序同目录创建空文件 `SeriTerm.portable`，设置改存到同目录 `data/settings.json`，不覆盖原有用户配置。实时日志目录仍在界面单独选择，诊断日志仍在 AppData。
 - 历史记录最多保存 30 条，每条最多 8192 字符；草稿保存上限 65536 字符。

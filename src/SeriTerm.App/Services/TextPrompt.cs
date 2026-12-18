@@ -7,13 +7,11 @@ namespace SeriTerm.App.Services;
 
 internal static class TextPrompt
 {
-    public static async Task<string?> ShowAsync(XamlRoot root, string title, string prompt, string defaultValue)
+    public static async Task<string?> ShowAsync(MainWindow window, string title, string prompt, string defaultValue)
     {
         var input = new TextBox { Text = defaultValue, Header = prompt, MinWidth = 280 };
         var dialog = new ContentDialog
         {
-            XamlRoot = root,
-            RequestedTheme = (root.Content as FrameworkElement)?.RequestedTheme ?? ElementTheme.Default,
             Title = title,
             Content = input,
             PrimaryButtonText = "确定",
@@ -38,7 +36,7 @@ internal static class TextPrompt
         };
         dialog.PrimaryButtonClick += (_, args) => args.Cancel = string.IsNullOrWhiteSpace(input.Text);
 
-        var result = await dialog.ShowAsync();
+        var result = await window.ShowDialogAsync(dialog);
         return accepted || result == ContentDialogResult.Primary ? input.Text.Trim() : null;
     }
 }

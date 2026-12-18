@@ -40,7 +40,7 @@ public partial class App : Application
             services.AddLogging(builder => builder.AddDebug().SetMinimumLevel(LogLevel.Information));
             services.AddSingleton<ISettingsStore, JsonSettingsStore>();
             services.AddSingleton<IThemeService, ThemeService>();
-            services.AddSingleton<IUserNotifier, MessageBoxNotifier>();
+            services.AddSingleton<IUserNotifier, DialogNotifier>();
             services.AddSingleton<IFileDialogService, FileDialogService>();
             services.AddSingleton<PortFriendlyNameProvider>();
             services.AddSingleton<ISerialTransport, SerialPortTransport>();
@@ -57,7 +57,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             WriteErrorLog(ex);
-            MessageBoxNotifier.ShowNative(MainWindow, "SeriTerm", $"无法启动 SeriTerm：{ex.Message}", error: true);
+            DialogNotifier.ShowNative(MainWindow, "SeriTerm", $"无法启动 SeriTerm：{ex.Message}", error: true);
             Environment.ExitCode = 1;
             Exit();
         }
@@ -99,7 +99,7 @@ public partial class App : Application
         if (args.ExceptionObject is Exception exception)
         {
             WriteErrorLog(exception);
-            MessageBoxNotifier.ShowNative(null, "SeriTerm 发生严重错误",
+            DialogNotifier.ShowNative(null, "SeriTerm 发生严重错误",
                 $"{exception.GetType().Name}: {exception.Message}", error: true);
         }
     }

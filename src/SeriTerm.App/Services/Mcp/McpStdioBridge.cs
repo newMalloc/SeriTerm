@@ -9,9 +9,7 @@ namespace SeriTerm.App.Services.Mcp;
 /// <c>--mcp-stdio</c> 模式：被 AI 客户端拉起来时走这条路——本进程只当"桥"，
 /// 用标准输入输出讲 MCP，真正的串口操作转发给已经在跑的界面进程（命名管道）。
 ///
-/// 为什么不做成第二个 exe：SeriTerm 一直以"单文件绿色版"为卖点，
-/// 多带一个 exe 就等于每次发布都要多解释一句"这个也得一起下载"。
-/// 同一个 exe 换个参数就是一个不同的模式，用户配置里也只需要一条路径。
+/// 安装版与便携版均使用各自的公开启动路径，通过参数区分界面和桥进程。
 /// </summary>
 internal static class McpStdioBridge
 {

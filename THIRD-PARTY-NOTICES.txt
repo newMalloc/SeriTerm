@@ -24,6 +24,10 @@ MIT License (for the Feather-derived icons Info, Arrow Left, X, Chevron Right)
 
 Copyright (c) 2013-present Cole Bemis
 
+Inno Setup Chinese Simplified Translation (installer only, MIT License)
+https://github.com/kira-96/Inno-Setup-Chinese-Simplified-Translation
+Copyright (c) 2019 - 2020 kirakira
+
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
