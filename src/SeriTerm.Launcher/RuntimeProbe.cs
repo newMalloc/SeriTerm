@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.Win32;
 
 namespace SeriTerm.Launcher;
@@ -11,25 +12,24 @@ internal sealed record RuntimeProbeResult(bool Satisfied, string? Version, strin
 /// <summary>
 /// 查目标机器上有没有能跑得动主程序的 .NET 运行时（Microsoft.NETCore.App）。
 ///
-/// 判定标准与主程序 <c>SeriTerm.runtimeconfig.json</c> 里的 <c>rollForward: Major</c> 一致：
-/// ・有 8.x（含 8.0.x 任意补丁）→ 满足，宿主会挑最低的那个 8.x；
-/// ・一个 8.x 都没有，但有更高大版本（9.x/10.x…）→ 也满足，宿主会往上跨一个大版本；
-/// ・只有 6.x/7.x，或压根没装 → 不满足，需要装 8.x。
+/// 根据轻量版的最低版本和 <c>rollForward: Major</c> 选择候选，再检查跨主版本的安全补丁。
 ///
 /// 探测顺序（先便宜后贵，任一命中即返回）：
 ///   1. 环境变量 SERITERM_DOTNET_ROOT —— 用户/便携场景明确指定了运行时目录，此时只认它；
 ///   2. DOTNET_ROOT_X64 / DOTNET_ROOT —— 官方宿主自己的覆盖变量，尊重它；
 ///   3. 注册表 HKLM\SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedfx\… —— 官方记录安装版本的地方；
 ///   4. %ProgramFiles%\dotnet\shared\Microsoft.NETCore.App\<版本> —— 最笨但最不会漏。
-///
-/// 注意这里只是"先看一眼、省得白弹一次安装提示"：真正决定用哪套运行时的是主程序自己的宿主，
-/// 所以这里宁可宽松（说"有"）也不要过严——真没有的话宿主会自己报错，而漏判只会让用户白装一次。
 /// </summary>
 internal static class RuntimeProbe
 {
     internal const string FrameworkName = "Microsoft.NETCore.App";
 
-    private const int MinimumMajor = 8;
+    // 与运行时配置共享构建版本。另两个下限来自 GHSA-p3jp-9v83-76w9 的跨版本修复表。
+    internal static readonly Version MinimumVersion = Version.Parse(typeof(RuntimeProbe).Assembly
+        .GetCustomAttributes<AssemblyMetadataAttribute>()
+        .Single(attribute => attribute.Key == "SeriTermRuntimeVersion").Value!);
+    private static readonly Version PatchedNet9 = new(9, 0, 22);
+    private static readonly Version PatchedNet10 = new(10, 0, 14);
 
     private static readonly string[] RegistryKeys =
     {
@@ -38,6 +38,7 @@ internal static class RuntimeProbe
         @"SOFTWARE\WOW6432Node\dotnet\Setup\InstalledVersions\x64\sharedfx\" + FrameworkName,
     };
 
+    /// <summary>按宿主查找顺序检查运行时，排除补丁过旧的候选。</summary>
     public static RuntimeProbeResult Find()
     {
         var overrideRoot = Environment.GetEnvironmentVariable("SERITERM_DOTNET_ROOT");
@@ -47,7 +48,7 @@ internal static class RuntimeProbe
             var scanned = ScanDotnetRoot(overrideRoot!);
 
             return scanned is null
-                ? RuntimeProbeResult.Missing($"SERITERM_DOTNET_ROOT={overrideRoot} 下没找到 {FrameworkName} 的 8.x")
+                ? RuntimeProbeResult.Missing($"SERITERM_DOTNET_ROOT={overrideRoot} 下未找到兼容的 {FrameworkName}（需要 {MinimumVersion} 或已修补的更高主版本）")
                 : new RuntimeProbeResult(true, scanned, $"SERITERM_DOTNET_ROOT={overrideRoot}");
         }
 
@@ -63,9 +64,11 @@ internal static class RuntimeProbe
             var scanned = ScanDotnetRoot(root!);
 
             if (scanned is not null)
-            {
                 return new RuntimeProbeResult(true, scanned, $"{name}={root}");
-            }
+
+            // 宿主一旦选中指定的 .NET 根目录，就不会改用系统中另一份运行时。
+            if (Directory.Exists(Path.Combine(root, "host", "fxr")))
+                return RuntimeProbeResult.Missing($"{name}={root} 下没有兼容的 {FrameworkName}，请更新该目录或取消覆盖。");
         }
 
         var fromRegistry = ReadRegistryVersions();
@@ -94,7 +97,7 @@ internal static class RuntimeProbe
         }
 
         return RuntimeProbeResult.Missing(
-            $"注册表与 {programFiles}\\dotnet\\shared 下都没有 {FrameworkName} 的 {MinimumMajor}.x 及以上版本");
+            $"注册表与 {programFiles}\\dotnet\\shared 下未找到兼容的 {FrameworkName}（需要 {MinimumVersion} 或已修补的更高主版本）");
     }
 
     /// <summary>扫 <c>&lt;root&gt;\shared\Microsoft.NETCore.App\&lt;版本&gt;</c>；目录不存在返回 null。</summary>
@@ -167,20 +170,17 @@ internal static class RuntimeProbe
         return result;
     }
 
-    /// <summary>在候选里挑"宿主会挑中的那一个"：优先最低的 8.x；没有 8.x 就挑最低的更高大版本。</summary>
+    /// <summary>Major 先选最近的主次版本，再选最高补丁。不能跳过宿主实际会选中的旧版本。</summary>
     private static string? PickBest(List<Version> versions)
     {
-        var eligible = versions.Where(v => v.Major >= MinimumMajor).ToList();
-
-        if (eligible.Count == 0)
-        {
+        var chosen = versions.Where(v => v >= MinimumVersion)
+            .OrderBy(v => v.Major).ThenBy(v => v.Minor).ThenByDescending(v => v.Build)
+            .FirstOrDefault();
+        if (chosen is null ||
+            (chosen.Major == PatchedNet9.Major && chosen < PatchedNet9) ||
+            (chosen.Major == PatchedNet10.Major && chosen < PatchedNet10))
             return null;
-        }
 
-        var sameMajor = eligible.Where(v => v.Major == MinimumMajor).ToList();
-
-        var chosen = sameMajor.Count > 0 ? sameMajor.Min() : eligible.Min();
-
-        return chosen!.ToString();
+        return chosen.ToString();
     }
 }

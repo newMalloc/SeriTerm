@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>SeriTerm</title>
+  <defs>
+    <linearGradient id="base" x1=".28" y1="0" x2=".62" y2=".96">
+      <stop stop-color="#383f52"/>
+      <stop offset=".58" stop-color="#1e2331"/>
+      <stop offset="1" stop-color="#12151e"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".1" y1="0" x2=".8" y2=".92">
+      <stop stop-color="#8991a4"/>
+      <stop offset="1" stop-color="#353948"/>
+    </linearGradient>
+    <linearGradient id="cursor" x2="1" y2="1">
+      <stop stop-color="#8cffe4"/>
+      <stop offset="1" stop-color="#27e5cb"/>
+    </linearGradient>
+  </defs>
+  <rect x="20" y="20" rx="115" width="472" height="472" fill="url(#base)" stroke="url(#edge)" stroke-width="6"/>
+  <path fill="#f9fcff" d="M307 142 L284 195 Q238 175 205 175 Q168 175 168 197 C168 234 309 218 309 307
+    Q309 391 198 391 Q133 391 88 360 L112 308 Q156 335 205 335 Q243 335 243 313
+    C243 280 102 290 102 202 Q102 119 209 119 Q269 119 307 142Z"/>
+  <rect x="326" y="331" width="106" height="54" rx="9" fill="url(#cursor)"/>
+</svg>

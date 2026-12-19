@@ -81,6 +81,7 @@ https://github.com/user-attachments/assets/7c748617-6a3e-4342-8984-b5712fce1593
 ## 环境要求
 
 Windows 10 1809 或更高版本（64 位）。离线版包含 .NET 和 Windows App SDK。
+轻量便携版需要 .NET 8.0.34，或已修补的更高主版本。缺少兼容运行时时，启动器会提示安装。
 从源码构建需要 .NET 8 SDK 和 NuGet 还原。编译原生启动器还需要 Visual Studio 的 MSVC x64 工具链。
 
 ## 构建与测试

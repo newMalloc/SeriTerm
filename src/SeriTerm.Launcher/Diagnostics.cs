@@ -45,6 +45,7 @@ internal static class Diagnostics
         }
     }
 
+    /// <summary>汇总运行时要求、探测结果和程序体解包状态。</summary>
     private static string BuildReport()
     {
         var assembly = Assembly.GetExecutingAssembly();
@@ -59,10 +60,10 @@ internal static class Diagnostics
 
         builder.AppendLine("== .NET 运行时探测 ==");
         builder.AppendLine($"框架：{RuntimeProbe.FrameworkName}");
-        builder.AppendLine($"要求：8.x（找不到 8.x 时允许往上跨一个大版本，主程序 runtimeconfig 为 rollForward=Major）");
+        builder.AppendLine($"要求：{RuntimeProbe.MinimumVersion} 或已修补的更高主版本（rollForward=Major）");
 
         var probe = Program.ProbeRuntime();
-        var runtimeStatus = PayloadBundle.IncludesDotNetRuntime ? "已内置" : probe.Satisfied ? "已安装" : "未安装";
+        var runtimeStatus = PayloadBundle.IncludesDotNetRuntime ? "已内置" : probe.Satisfied ? "已安装" : "缺失或版本过旧";
         builder.AppendLine($"结果：{runtimeStatus}");
         builder.AppendLine($"版本：{probe.Version ?? "-"}");
         builder.AppendLine($"来源：{probe.Detail}");

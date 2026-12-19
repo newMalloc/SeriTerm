@@ -16,6 +16,12 @@
 - 不放采样数据、文件与类名清单、命令行、断言条数与测试数字；每个问题最多跟一个能定方向的关键数字，
   细节留在 `docs/verification.md`（数字与证据）和 `docs/development-plan.md`（取舍原因）。
 
+## v1.3.2 — 2026-12-20
+
+- **安全更新** 使用 .NET 8.0.34 重新构建安装版和两种便携版，修复 [Brotli 解码组件安全问题](https://github.com/dotnet/runtime/security/advisories/GHSA-p3jp-9v83-76w9)。轻量版会提示更新过旧的运行时。
+- **应用图标** 启动器、安装包、标题栏和「关于」统一使用深色 `S_` 图标，小尺寸下更易辨认。
+- **断帧** 修复表情和部分生僻字用作文本分隔符时 UTF-8 编码出错的问题，感谢 [@ImmortalWhiteIsBack](https://github.com/ImmortalWhiteIsBack) 的 [贡献](https://github.com/newMalloc/SeriTerm/pull/3)。
+
 ## v1.3.1 — 2026-12-18
 
 - **安装版** 新增离线安装包，自带 .NET 和 Windows App SDK。从开始菜单直接启动主程序，省去便携版首次运行时的解包步骤。

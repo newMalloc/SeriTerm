@@ -13,6 +13,8 @@
          所以它自己必须是原生代码、绝不能依赖 .NET 运行时（否则就成了先有鸡还是先有蛋）。
          NativeAOT 正好符合：编译出的是纯原生 exe，不需要装任何运行时。 -->
     <PublishAot>true</PublishAot>
+    <RuntimeFrameworkVersion>$(SeriTermRuntimeVersion)</RuntimeFrameworkVersion>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
     <StripSymbols>true</StripSymbols>
@@ -23,6 +25,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <AssemblyMetadata Include="SeriTermRuntimeVersion" Value="$(SeriTermRuntimeVersion)" />
     <!-- 内置程序体：WinUI 3 应用和 Windows App SDK 运行时的 ZIP，
          由 tools/publish.ps1 用 -p:SeriTermPayload=<路径> 传进来。
          直接 dotnet build 时不传该属性，程序体就不存在——这是正常情况：

@@ -1,15 +1,12 @@
 ﻿# 从设计稿导出的 PNG 源图生成多尺寸应用图标（ICO），并顺手产出预览图。
 #
-# 为什么改成"读源图"而不是继续用 GDI+ 手绘：图标的样子应该由设计稿决定，
-# 脚本只负责三件可复现的事——取景（裁到主体）、按预乘 alpha 缩放、打包成 ICO。
-# 源图 src/SeriTerm.App/Assets/seriterm.png 是带 alpha 通道的 1571x1571 设计稿导出，
-# 图形只占画面中间一条（1527x617），所以整幅塞进正方形图标会让主体小到看不清。
+# seriterm.svg 自带安全边距，所有尺寸保留完整的 S 和光标。
+# 应用直接使用已提交的 PNG 和 ICO。只有从 SVG 重新导出时需要 Node.js 和 sharp。
 #
 # 用法：
-#   pwsh -File tools/make-icon.ps1                          # 默认：裁到设备主体
-#   pwsh -File tools/make-icon.ps1 -CropMode Content        # 用整幅构图（含波形与箭头）
-#   pwsh -File tools/make-icon.ps1 -CropMode Full           # 用完整画布（含空白）
-#   pwsh -File tools/make-icon.ps1 -CropRect 386,463,911,616
+#   pwsh -File tools/make-icon.ps1                        # 从 PNG 打包 ICO
+#   pwsh -File tools/make-icon.ps1 -RenderSvg             # 同时更新 PNG 和网页图标
+#   pwsh -File tools/make-icon.ps1 -Source custom.png -CropMode Content -Padding 0.04
 #
 # 在 Windows PowerShell 5.1 与 PowerShell 7 下都跑过。本文件必须存成**带 BOM 的 UTF-8**：
 # 5.1 读无 BOM 的 UTF-8 会按 ANSI 解，中文全变乱码、连语法解析都过不去。
@@ -19,13 +16,14 @@ param(
     [string]$OutputPath = 'src/SeriTerm.App/Assets/seriterm.ico',
     [string]$PreviewDir = 'artifacts',
     [ValidateSet('Subject', 'Content', 'Full')]
-    [string]$CropMode = 'Subject',
+    [string]$CropMode = 'Full',
     [int[]]$CropRect,
-    [double]$Padding = 0.04
+    [double]$Padding = 0,
+    [switch]$RenderSvg
 )
 
-# ICO 里的帧尺寸固定用这七个（Windows 会按场合各取所需：16 标题栏、24/32 任务栏、48+ 资源管理器与快捷方式）
-$iconSizes = @(16, 24, 32, 48, 64, 128, 256)
+# 额外提供 125%、150% 等常见缩放比例下的标题栏和任务栏帧，避免系统二次缩放。
+$iconSizes = @(16, 20, 24, 32, 40, 48, 64, 128, 256)
 
 $ErrorActionPreference = 'Stop'
 
@@ -42,6 +40,27 @@ function Resolve-RepoPath {
 $Source = Resolve-RepoPath $Source
 $OutputPath = Resolve-RepoPath $OutputPath
 $PreviewDir = Resolve-RepoPath $PreviewDir
+
+# 以四倍分辨率栅格化，再缩回 SVG 标注的像素尺寸。使用 Base64 兼容 Windows PowerShell 5.1。
+function Export-IconArtwork {
+    param([string]$PngPath)
+    $svg = [IO.Path]::ChangeExtension($PngPath, '.svg')
+    $render = @'
+const sharp = require('sharp');
+const input = sharp(process.argv[1], { density: 288 });
+input.metadata().then(({ width }) => input.resize(width / 4).png().toBuffer())
+    .then(buffer => process.stdout.write(buffer.toString('base64')));
+'@
+    $encoded = & node -e $render $svg
+    if ($LASTEXITCODE -ne 0 -or -not $encoded) { throw "无法渲染 $svg，请确认 Node.js 可加载 sharp。" }
+    [IO.File]::WriteAllBytes($PngPath, [Convert]::FromBase64String($encoded))
+}
+
+if ($RenderSvg) {
+    if ($PSBoundParameters.ContainsKey('Source')) { throw '-RenderSvg 仅用于默认的应用图标。' }
+    Export-IconArtwork $Source
+    Copy-Item -LiteralPath $Source -Destination (Resolve-RepoPath 'docs/images/seriterm.png') -Force
+}
 
 # 预先乘 alpha：GDI+ 对 Format32bppArgb 做插值时不会先乘 alpha，
 # 透明区域的 RGB（源图里既有 (255,255,255,0) 也有 (0,0,0,0)）会渗到边缘形成毛边。
@@ -122,9 +141,7 @@ function Get-ContentBounds {
     return New-Object System.Drawing.Rectangle($minX, $minY, ($maxX - $minX + 1), ($maxY - $minY + 1))
 }
 
-# 主体包围盒：逐个统计每列/每行的不透明像素数，只保留"厚实"的那一片。
-# 波形与箭头是约 13px 粗的细线，整列最多十几像素；外壳随便一列都有 380+ 像素，
-# 用 0.2 倍图高当门槛能把两者干净地分开（实测 0.13~0.20 倍图高之间结果完全一致）。
+# 为自定义源图保留主体裁切，按行列统计排除主体外的细线。
 function Get-SubjectBounds {
     param([System.Drawing.Bitmap]$Bitmap, [double]$HeightRatio = 0.2)
     $data = Get-AlphaBytes -Bitmap $Bitmap

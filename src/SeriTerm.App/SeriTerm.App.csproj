@@ -22,6 +22,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- 只更新 .NET 运行时，避免覆盖 Windows SDK 引用包的独立版本号。 -->
+    <FrameworkReference Update="Microsoft.NETCore.App" RuntimeFrameworkVersion="$(SeriTermRuntimeVersion)"
+                        Condition="'$(Configuration)' == 'Release' or '$(SelfContained)' == 'true'" />
     <Content Include="Assets\seriterm.ico;Assets\seriterm.png" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="..\..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" />
     <EmbeddedResource Include="$(PkgMicrosoft_WindowsAppSDK_Runtime)\license.txt" Link="WindowsAppSDK-LICENSE.txt" Condition="'$(PkgMicrosoft_WindowsAppSDK_Runtime)' != ''" />

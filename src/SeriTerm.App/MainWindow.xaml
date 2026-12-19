@@ -63,7 +63,8 @@
             </Grid.ColumnDefinitions>
             <Border x:Name="TitleBarDragRegion" Grid.Column="1" Background="Transparent" Padding="12,0">
                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <Image Source="ms-appx:///Assets/seriterm.png" Width="20" Height="20" />
+                    <Image Source="ms-appx:///Assets/seriterm.png" Width="20" Height="20"
+                           AutomationProperties.AccessibilityView="Raw" />
                     <TextBlock Text="SeriTerm" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <TextBlock Text="串口工作台" Style="{StaticResource SecondaryLabel}" VerticalAlignment="Center" />
                 </StackPanel>

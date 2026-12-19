@@ -38,16 +38,8 @@
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="24,8,24,12" Spacing="16">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
-                    <Border Width="78" Height="64" Background="{ThemeResource WindowBackgroundBrush}"
-                            CornerRadius="{StaticResource SurfaceCornerRadius}">
-                        <Image Width="70" Height="70" Margin="0,-3"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"
-                               AutomationProperties.AccessibilityView="Raw">
-                            <Image.Source>
-                                <BitmapImage UriSource="ms-appx:///Assets/seriterm.png" DecodePixelWidth="220" />
-                            </Image.Source>
-                        </Image>
-                    </Border>
+                    <Image Source="ms-appx:///Assets/seriterm.png" Width="64" Height="64"
+                           AutomationProperties.AccessibilityView="Raw" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
                         <TextBlock Text="SeriTerm" FontSize="22" FontWeight="SemiBold"
                                    Foreground="{ThemeResource ForegroundBrush}"

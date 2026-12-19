@@ -55,6 +55,7 @@ internal static class RuntimeInstaller
         }
     }
 
+    /// <summary>下载并验证官方安装程序，安装后重新检查宿主实际可用的运行时。</summary>
     private static RuntimeInstallOutcome InstallCore(bool prompt)
     {
         if (prompt && !AskUser())
@@ -122,22 +123,23 @@ internal static class RuntimeInstaller
 
         DeleteQuietly(installer);
 
-        // 装完再看一眼；探测说"还是没找到"也照样往下走——安装包自报成功时，
-        // 让主程序的宿主自己决定能不能跑，比我们在这里拦下来更不容易误伤。
+        // 安装到系统目录不会更新由环境变量指定的独立运行时。
         var probe = RuntimeProbe.Find();
 
         if (!probe.Satisfied)
         {
-            Diagnostics.Note($"安装程序返回 {exitCode}，但重新探测仍未命中：{probe.Detail}");
+            return Fail("安装后仍未找到兼容的 .NET 运行时。",
+                $"{probe.Detail}\n\n请检查运行时目录。如果安装程序要求重启，请重启后再试。");
         }
 
         return RuntimeInstallOutcome.Installed;
     }
 
+    /// <summary>缺少运行时或已装版本过旧时，先征得用户同意再下载。</summary>
     private static bool AskUser()
     {
-        const string text =
-            "SeriTerm 需要微软的 .NET 8 运行时，这台机器上还没装。\n\n" +
+        var text =
+            $"未找到兼容的 .NET 运行时，可能尚未安装或版本过旧。SeriTerm 需要 .NET {RuntimeProbe.MinimumVersion} 或已修补的更高主版本。\n\n" +
             "是否现在自动下载并安装？\n" +
             "  · 安装包来自微软官方站点，\n" +
             "  · 安装需要管理员权限，会弹一次用户账户控制（UAC）\n" +

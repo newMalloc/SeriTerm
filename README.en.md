@@ -81,6 +81,7 @@ The installer defaults to `%LocalAppData%\Programs\SeriTerm`. When switching fro
 ## Requirements
 
 Windows 10 1809 or later (64-bit). The offline build includes .NET and the Windows App SDK.
+The lightweight portable build requires .NET 8.0.34 or a patched later major version. The launcher offers to install a compatible runtime if needed.
 Building from source requires the .NET 8 SDK and NuGet restore. Building the native launcher also requires
 the Visual Studio MSVC x64 toolchain.
 
