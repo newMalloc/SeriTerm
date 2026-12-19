@@ -8,7 +8,11 @@
 
 基于 C#、WinUI 3 和 .NET 8 的开源 Windows 串口调试工具。支持文本和 HEX 收发、日志查找、自动重连，也可以通过 MCP 将串口数据交给 AI 客户端处理。
 
-![WinUI 3 工作台与日志搜索（模拟串口数据）](docs/images/workspace-winui.png)
+## 演示
+
+https://github.com/user-attachments/assets/7c748617-6a3e-4342-8984-b5712fce1593
+
+**SeriTerm v1.3.1** · 36 秒 · [网页版](https://newmalloc.github.io/SeriTerm/video/) · [下载 1080p 视频](https://github.com/newMalloc/SeriTerm/releases/download/v1.3.1/SeriTerm-1.3.1-intro-1080p.mp4)
 
 ## 下载
 
@@ -67,12 +71,12 @@
 
 **界面**
 
+![WinUI 3 工作台与日志搜索（模拟串口数据）](docs/images/workspace-winui.png)
+
 - 左栏「接收与显示」可切换行号、时间戳、自动换行、HEX 显示和跟随最新。
 - 右上角齿轮或 `Ctrl+,` 打开设置，可直接调整编码、发送行尾、日志缓冲、字体、主题、背景、屏幕常亮和窗口置顶。
 - 关闭后记住显示器、位置、大小和最大化状态。串口报错跟随主题，可展开并复制详细信息。
 - 设置菜单的「关于 SeriTerm」或 <kbd>F1</kbd> 可查看版本号、提交号、运行时与仓库入口。
-
-[旧版功能演示（v1.2.3，界面已更新）](https://newmalloc.github.io/SeriTerm/video/)
 
 ## 环境要求
 

@@ -3,598 +3,81 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SeriTerm 1.2.3 · 产品介绍与演示</title>
+<title>SeriTerm 1.3.1 · Windows 串口调试助手</title>
 <link rel="icon" href="../images/seriterm.png">
 <style>
-  * { box-sizing: border-box; }
   body {
     margin: 0;
-    overflow: hidden;
-    background: #090d17;
-    color: #f4f6fd;
-    font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
-  }
-  #stage {
-    position: absolute;
-    width: 1920px;
-    height: 1080px;
-    overflow: hidden;
-    transform-origin: top left;
-    background: radial-gradient(ellipse at 82% 18%, #182641, transparent 60%), #0d111b;
-  }
-  #stage[data-layout="intro"] {
-    background: radial-gradient(ellipse at 50% 25%, #18345a, transparent 52%),
-                radial-gradient(ellipse at 80% 100%, #182b41, transparent 58%), #0b101b;
-  }
-  #stage[data-layout="mcp"] { background: radial-gradient(ellipse at 26% 55%, #163449, transparent 65%), #0d111b; }
-  #ambient {
-    position: absolute; inset: -25%; pointer-events: none;
-    background: radial-gradient(ellipse at 25% 55%, #2479d52e, transparent 28%),
-                radial-gradient(ellipse at 75% 30%, #7855ca21, transparent 32%);
-    filter: blur(60px);
-  }
-  #ambient::after {
-    content: ""; position: absolute; left: 10%; right: 10%; top: 53%; height: 1px;
-    background: linear-gradient(90deg, transparent, #53aaff85, #b777ff7a, transparent);
-    box-shadow: 0 0 24px 4px #429fff38;
-    transform: rotate(-13deg);
-  }
-  .bar {
-    position: absolute;
-    inset: 0 84px auto;
-    top: 30px;
-    height: 76px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    border-bottom: 1px solid #ffffff26;
-  }
-  .identity { display: flex; align-items: center; gap: 14px; font-size: 30px; font-weight: 650; }
-  .identity img { width: 50px; height: 50px; }
-  .version { color: #ccd9f8; font: 21px Consolas, monospace; }
-  #story { position: absolute; left: 84px; top: 295px; width: 426px; }
-  #section { margin: 0 0 20px; color: #87c9ff; font-size: 25px; letter-spacing: .11em; }
-  #headline {
-    margin: 0 0 27px;
-    font-size: 70px;
-    font-weight: 700;
-    line-height: 1.15;
-    letter-spacing: -.047em;
-    white-space: pre-line;
-  }
-  #detail { margin: 0; color: #c1cbe0; font-size: 27px; line-height: 1.55; white-space: pre-line; }
-  #action { display: flex; align-items: center; gap: 10px; min-height: 48px; margin-top: 28px; }
-  kbd, .download {
-    color: #e8f1ff;
-    border: 1px solid #687d9d;
-    border-radius: 7px;
-    background: #1f304b;
-    padding: 7px 12px;
-    font: 21px Consolas, monospace;
-  }
-  .download {
-    border: 0;
-    background: #9ed3ff;
-    color: #142943;
-    font: 650 23px "Segoe UI", "Microsoft YaHei UI", sans-serif;
-    text-decoration: none;
-    padding: 11px 20px;
-  }
-  #demo {
-    position: absolute;
-    top: 136px;
-    left: 540px;
-    width: 1296px;
-    height: 806px;
-    isolation: isolate;
-    border-radius: 14px;
-    overflow: hidden;
-    outline: 1px solid #ffffff42;
-    box-shadow: 0 32px 92px #04060d99;
-    background: #10141e;
-  }
-  #demo img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  #view, #previous { transform-origin: center; }
-  #scan {
-    position: absolute; inset: 0; pointer-events: none;
-    background: linear-gradient(105deg, transparent 35%, #79c9ff12 49%, #b9eaff38 50%, #79c9ff12 51%, transparent 65%);
-    background-size: 230% 100%;
-    mix-blend-mode: screen;
-  }
-  #stage[data-layout="tour"] #story { top: 242px; width: 360px; }
-  #stage[data-layout="tour"] #demo { left: 457px; top: 129px; width: 1380px; height: 858px; }
-  #stage[data-layout="tour"] #detail { font-size: 24px; }
-  #tour-notes {
-    position: absolute;
-    top: 56%;
-    right: 3%;
-    width: 35%;
-    padding: 25px 30px 28px;
-    border: 1px solid #7386a64d;
-    border-radius: 16px;
-    background: #192539f5;
-    box-shadow: 0 18px 48px #0006;
-  }
-  #tour-notes span { display: block; color: #90ceff; font-size: 19px; }
-  #tour-notes strong { display: block; margin: 7px 0 10px; font-size: 34px; }
-  #tour-notes p { margin: 0; color: #d0e0f4; font-size: 22px; }
-  #overview, #mcp-stage { display: none; position: absolute; inset: 108px 84px 100px; }
-  #stage[data-layout="intro"] #overview, #stage[data-layout="mcp"] #mcp-stage { display: block; }
-  #stage:is([data-layout="intro"], [data-layout="mcp"]) :is(#story, #demo) { display: none; }
-  .overview-brand { position: absolute; inset: 34px 0 auto; text-align: center; }
-  .overview-emblem { position: relative; display: grid; place-items: center; width: 202px; height: 202px; margin: auto; }
-  .overview-emblem::before, .overview-emblem::after {
-    content: "";
-    position: absolute;
-    width: 153px;
-    height: 153px;
-    border-radius: 50%;
-    border: 1px solid #75bfff70;
-    transform: scale(var(--orbit, 1));
-  }
-  .overview-emblem::after { width: 190px; height: 190px; border-color: #75bfff38; }
-  .overview-emblem img { width: 176px; height: 176px; filter: drop-shadow(0 12px 20px #0006); }
-  .overview-brand h1 { margin: 3px 0 4px; font-size: 118px; line-height: 1.07; letter-spacing: -.046em; }
-  .overview-brand h1 span { color: #9cd4ff; }
-  .overview-brand p { margin: 14px 0 0; color: #d6e5f8; font-size: 38px; }
-  .overview-features {
-    position: absolute;
-    inset: 519px 68px auto;
+    min-height: 100vh;
+    min-height: 100dvh;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 18px;
-    padding: 0;
-    list-style: none;
+    place-items: center;
+    background: #05090e;
+    color: #eff8ff;
+    font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
   }
-  .overview-features li {
-    display: grid;
-    align-content: center;
-    gap: 8px;
-    min-height: 138px;
-    padding: 22px 26px;
-    border: 1px solid #b0d1fc30;
-    border-radius: 13px;
-    background: #1d2b41b8;
+  video {
+    width: min(100vw, 100vh * 16 / 9);
+    width: min(100vw, 100dvh * 16 / 9);
+    aspect-ratio: 16 / 9;
+    object-fit: contain;
   }
-  .overview-features li:last-child { border-color: #77bcff7d; background: #213d5c; }
-  .overview-features b { color: #f4f7ff; font-size: 30px; font-weight: 650; }
-  .overview-features span { color: #bdd0e7; font-size: 22px; }
-  .overview-platform { position: absolute; inset: 717px 0 auto; margin: 0; text-align: center; color: #b8cbe4; font-size: 23px; }
-  #mcp-stage h2 { margin: 38px 0 12px; font-size: 64px; font-weight: 700; letter-spacing: -.045em; }
-  .mcp-subtitle { margin: 0; color: #c7e2ef; font-size: 26px; }
-  .mcp-grid { display: grid; grid-template-columns: 720px 1fr; gap: 28px; margin-top: 44px; }
-  .mcp-grid { position: relative; }
-  #mcp-signal {
-    position: absolute; z-index: 2; top: 310px; left: 706px; width: 56px; height: 56px;
-    border: 1px solid #74d6ecaa; border-radius: 50%;
-    background: #183f50; box-shadow: 0 0 28px #64dbff70;
-    display: grid; place-items: center; color: #c9faff; font: 30px Consolas, monospace;
-  }
-  .mcp-app, .mcp-client {
-    min-height: 615px;
-    border: 1px solid #9dbfd74a;
-    border-radius: 18px;
-    overflow: hidden;
-    background: #132231;
-  }
-  .mcp-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 18px 27px;
-    border-bottom: 1px solid #92b9d733;
-    color: #e1edf5;
-    font-size: 23px;
-  }
-  .mcp-bar span { color: #a3e7dd; font-size: 20px; }
-  .mcp-app img { display: block; width: 638px; margin: 28px auto 20px; border-radius: 13px; }
-  .mcp-app p { margin: 0 30px 25px; color: #c3d9e9; font-size: 22px; line-height: 1.55; }
-  .mcp-client { position: relative; }
-  .mcp-step { padding: 31px 34px; }
-  .mcp-step h3 { margin: 0 0 14px; font-size: 43px; }
-  .mcp-step p { margin: 0 0 22px; color: #c8e0f0; font-size: 25px; line-height: 1.5; }
-  .mcp-step code, .mcp-step pre { font-family: Consolas, monospace; }
-  .client-list { display: flex; flex-wrap: wrap; gap: 12px; }
-  .client-list span { border: 1px solid #81b6d45c; padding: 10px 15px; border-radius: 7px; color: #dbeeff; font-size: 24px; }
-  .mcp-flow { margin-top: 27px; padding: 22px; border-radius: 9px; background: #1b3544; color: #c6f1f4; font-size: 25px; }
-  .mcp-step p.mcp-flow { margin-top: 18px; }
-  .mcp-code { margin: 0; padding: 24px; border-radius: 9px; background: #0d1722; color: #9ad6ff; line-height: 1.48; font-size: 27px; }
-  .mcp-log { margin: 22px 0; padding: 15px 21px; border-radius: 8px; background: #111d29; color: #deecf7; font: 23px/1.65 Consolas, monospace; }
-  .mcp-log mark { color: #ffe9b3; background: #745329; padding: 0 3px; border-radius: 3px; }
-  .mcp-state { color: #a3e7dd; font-size: 24px; }
-  #marker {
-    position: absolute;
-    width: 40px;
-    height: 40px;
-    border: 2px solid #bbe3ff;
-    border-radius: 50%;
-    box-shadow: 0 0 0 6px #4fa6ff48, inset 0 0 12px #15284240;
-    transform: translate(-50%, -50%);
-    pointer-events: none;
-  }
-  #pointer {
-    position: absolute; z-index: 3; width: 32px; height: 40px;
-    filter: drop-shadow(0 3px 4px #000b); pointer-events: none;
-  }
-  .footer {
-    position: absolute;
-    inset: auto 84px 43px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    color: #b2c0d9;
-    font-size: 20px;
-  }
-  #phase-line { position: absolute; left: 84px; right: 84px; bottom: 28px; height: 2px; background: #ffffff27; }
-  #phase-line i { display: block; width: 100%; height: 100%; transform-origin: left; background: #81c8ff; }
-  #controls {
-    position: absolute;
-    bottom: max(12px, env(safe-area-inset-bottom));
-    left: 50%;
-    transform: translateX(-50%);
-    display: flex;
-    align-items: center;
-    gap: .7rem;
-    width: min(420px, calc(100% - 32px));
-    padding: 6px 10px;
-    border: 1px solid #556887;
-    border-radius: 9px;
-    background: #121a2beb;
-    font: 14px "Segoe UI", "Microsoft YaHei UI", sans-serif;
-  }
-  #controls[hidden] { display: none; }
-  #controls button {
-    background: #273850;
-    border: 0;
-    border-radius: 5px;
-    color: inherit;
-    padding: 5px 10px;
-    cursor: pointer;
-  }
-  #controls input { min-width: 0; flex: 1; accent-color: #86caff; }
-  :focus-visible { outline: 2px solid #9ed3ff; outline-offset: 3px; }
+  a { color: #75ffe0; }
+  p { margin: 1rem; line-height: 1.75; text-align: center; }
 </style>
 </head>
 <body>
-<main id="stage" aria-label="SeriTerm 1.2.3 产品介绍与演示" data-layout="intro">
-  <div id="ambient" aria-hidden="true"></div>
-  <header class="bar">
-    <div class="identity"><img src="../images/seriterm.png" alt="">SeriTerm</div>
-    <div class="version">v1.2.3 &nbsp;·&nbsp; Windows</div>
-  </header>
-  <section id="overview" aria-label="产品概览">
-    <div class="overview-brand">
-      <div class="overview-emblem"><img src="../images/seriterm.png" alt=""></div>
-      <h1>Seri<span>Term</span></h1>
-      <p>Windows 串口调试助手</p>
-    </div>
-    <ul class="overview-features">
-      <li><b>串口收发</b><span>文本 / HEX · 定时与文件发送</span></li>
-      <li><b>实时日志</b><span>搜索、暂停、保存与离线回放</span></li>
-      <li><b>断线自动重连</b><span>自动发现设备 · 连接预设</span></li>
-      <li><b>AI 接入 · MCP</b><span>读取设备帧 · 等待关键词</span></li>
-    </ul>
-    <p class="overview-platform">免安装单文件 &nbsp;·&nbsp; Windows x64 &nbsp;·&nbsp; MIT 开源</p>
-  </section>
-  <div id="story">
-    <p id="section"></p>
-    <h1 id="headline"></h1>
-    <p id="detail"></p>
-    <div id="action"></div>
-  </div>
-  <div id="demo">
-    <img id="view" alt="SeriTerm 1.2.3 工作台">
-    <img id="previous" alt="" aria-hidden="true">
-    <div id="scan" aria-hidden="true"></div>
-    <span id="marker" aria-hidden="true"></span>
-    <svg id="pointer" viewBox="0 0 32 40" aria-hidden="true"><path d="M4 2 26 21 16 22 12 33Z" fill="#fff" stroke="#182131" stroke-width="2" stroke-linejoin="round"/></svg>
-    <div id="tour-notes" hidden>
-      <span>工作台巡览</span>
-      <strong id="tour-title"></strong>
-      <p id="tour-detail"></p>
-    </div>
-  </div>
-  <section id="mcp-stage" aria-label="AI 接入演示">
-    <h2>让 AI 直接读取串口日志</h2>
-    <p class="mcp-subtitle">设备输出 → SeriTerm → 本机 MCP → AI 客户端</p>
-    <div class="mcp-grid">
-      <div id="mcp-signal" aria-hidden="true">›</div>
-      <div class="mcp-app">
-        <div class="mcp-bar">SeriTerm · 左栏 <span>默认只读</span></div>
-        <img src="shots/mcp-panel.webp" alt="SeriTerm 的 AI 接入面板与复制客户端配置按钮">
-        <p>需要 AI 控制串口或发送数据时，在面板中手动授权。发送记录带 <code>[AI]</code> 标记。</p>
-      </div>
-      <div class="mcp-client">
-        <div class="mcp-bar">AI 客户端 <span>MCP · 示例</span></div>
-        <div class="mcp-step">
-          <h3>复制客户端配置</h3>
-          <p>把 SeriTerm 生成的配置填入客户端的 MCP 设置。</p>
-          <div class="client-list"><span>Claude Desktop</span><span>Cursor</span><span>VS Code</span></div>
-          <div class="mcp-flow">通过本机命名管道接入 · 限当前用户</div>
-        </div>
-        <div class="mcp-step" hidden>
-          <h3>等待设备输出 <code>TIMEOUT</code></h3>
-          <pre class="mcp-code">serial_wait_for_pattern
-{
-  "pattern": "TIMEOUT",
-  "context": 1,
-  "timeoutMs": 2500
-}</pre>
-          <p class="mcp-flow">等待新帧命中关键词</p>
-        </div>
-        <div class="mcp-step" hidden>
-          <h3>收到告警与上下文</h3>
-          <div class="mcp-state">匹配成功 · 返回 2 帧 &nbsp;·&nbsp; <code>nextCursor: 5</code></div>
-          <div class="mcp-log">[sens] seq=0050 &nbsp; temp=24.7 C<br>[warn] <mark>TIMEOUT</mark> waiting for sample #0051</div>
-          <p>按游标调用 <code>serial_read_frames</code> 还能继续读取后续设备帧。</p>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="footer">
-    <span>SeriTerm 产品演示 · 模拟串口数据</span>
-    <span>github.com/newMalloc/SeriTerm</span>
-  </div>
-  <div id="phase-line" aria-hidden="true"><i></i></div>
-</main>
-<div id="controls" hidden>
-  <button id="toggle" type="button">暂停</button>
-  <input id="progress" type="range" min="0" max="48" step=".05" value="0" aria-label="播放进度">
-  <output id="time">0:00 / 0:48</output>
-  <button id="fullscreen" type="button">全屏</button>
-</div>
+<video controls playsinline preload="metadata" poster="./poster.jpg"
+       src="https://github.com/user-attachments/assets/7c748617-6a3e-4342-8984-b5712fce1593"
+       aria-label="SeriTerm 1.3.1 产品演示，36 秒"></video>
+<p hidden role="alert">
+  当前浏览器无法播放这段视频。<br>
+  <a href="https://github.com/newMalloc/SeriTerm/releases/download/v1.3.1/SeriTerm-1.3.1-intro-1080p.mp4">下载 1080p 视频</a>
+</p>
 <script>
-  const duration = 48;
-  const artwork = {
-    dark: '../images/workspace-dark.png',
-    light: '../images/workspace-light.png',
-    searchOpen: 'shots/search-open.webp',
-    searchType: 'shots/search-type.webp',
-    searchMatch: 'shots/search-match.webp',
-    searchNext: 'shots/search-next.webp',
-    paused: 'shots/display-paused.webp',
-    resumed: 'shots/display-resumed.webp',
-    settings: 'shots/settings.webp',
-    appearance: 'shots/appearance.webp',
-    glassDark: 'shots/glass-dark.webp',
-    glassAdjusted: 'shots/glass-adjusted.webp',
-    glassLight: 'shots/glass-light.webp',
-    mcp: 'shots/mcp-panel.webp',
-  };
-  const release = 'https://github.com/newMalloc/SeriTerm/releases/tag/v1.2.3';
-  const scenes = [
-    {
-      at: 0, layout: 'intro', frames: [[0, 'dark']],
-    },
-    {
-      at: 6, layout: 'tour', label: '串口工作台', title: '连接、收发\n和记录',
-      detail: '左侧管理设备，右侧查看日志。\n发送区默认只占一行。',
-      frames: [[0, 'dark', 155, 140], [2, 'dark', 500, 228], [4, 'dark', 1003, 623]],
-      tour: [
-        ['设备连接', '端口、波特率和连接预设'],
-        ['接收日志', '支持文本和 HEX 显示'],
-        ['紧凑发送区', '支持多行输入，按 Ctrl+Enter 发送'],
-      ],
-    },
-    {
-      at: 12, label: '接收与查找', title: '定位异常',
-      detail: '搜索面板浮在右上角，\n命中位置直接在日志中高亮。', keys: ['Ctrl', 'F'],
-      frames: [[0, 'dark'], [.6, 'searchOpen', 66, 362], [1.18, 'searchType'],
-        [1.45, 'searchMatch'], [3.55, 'searchNext', 1050, 111]],
-    },
-    {
-      at: 17, label: '暂停与继续', title: '暂停显示\n继续接收',
-      detail: '暂停时仍然接收数据，\n恢复后补齐这段日志。', keys: ['F6'],
-      frames: [[0, 'dark'], [1, 'paused', 266, 259], [4.1, 'resumed', 266, 259]],
-    },
-    {
-      at: 23, label: '个性化', title: '磨砂玻璃\n深浅可调',
-      detail: '透明度与模糊程度可独立调整，\n深色、浅色主题均支持。', keys: ['Ctrl', ','],
-      frames: [[0, 'settings', 943, 21], [.85, 'appearance', 1034, 441],
-        [1.65, 'glassDark', 917, 222], [3.85, 'glassAdjusted', 963, 259],
-        [5.9, 'glassLight', 914, 140]],
-    },
-    {
-      at: 31, layout: 'mcp', frames: [[0, 'mcp'], [4, 'mcp'], [8, 'mcp']],
-    },
-    {
-      at: 43, label: 'MIT 开源', title: '下载 SeriTerm',
-      detail: 'Windows 10 / 11 · x64\n启动器与离线完整版', download: true,
-      frames: [[0, 'light']],
-    },
-  ];
+  const video = document.querySelector('video');
+  const start = Number(new URLSearchParams(location.search).get('t'));
 
-  const byId = id => document.getElementById(id);
-  const stage = byId('stage');
-  const story = byId('story');
-  const view = byId('view');
-  const prior = byId('previous');
-  const marker = byId('marker');
-  const pointer = byId('pointer');
-  const scan = byId('scan');
-  const demo = byId('demo');
-  const ambient = byId('ambient');
-  const mcpStage = byId('mcp-stage');
-  const signal = byId('mcp-signal');
-  const overviewBrand = document.querySelector('.overview-brand');
-  const fill = document.querySelector('#phase-line i');
-  const controls = byId('controls');
-  const toggle = byId('toggle');
-  const progress = byId('progress');
-  const fullscreen = byId('fullscreen');
-  const overviewEmblem = document.querySelector('.overview-emblem');
-  const overviewSubtitle = document.querySelector('.overview-brand p');
-  const overviewCards = document.querySelectorAll('.overview-features li');
-  const mcpSteps = document.querySelectorAll('.mcp-step');
-  const tourNotes = byId('tour-notes');
-  const params = new URLSearchParams(location.search);
-  const frozen = params.has('static') || params.has('t');
-  let playing = !frozen && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let time = 0;
-  let lastTick;
-  let currentScene;
-  let currentFrame;
-
-  function layout() {
-    const scale = Math.min(innerWidth / 1920, innerHeight / 1080);
-    stage.style.left = (innerWidth - 1920 * scale) / 2 + 'px';
-    stage.style.top = (innerHeight - 1080 * scale) / 2 + 'px';
-    stage.style.transform = 'scale(' + scale + ')';
+  // 仅在显式指定时间时跳转，普通访问保留精心选取的首帧封面。
+  function seekToStart() {
+    if (start > 0 && start < video.duration) video.currentTime = start;
   }
+  if (video.readyState >= HTMLMediaElement.HAVE_METADATA) seekToStart();
+  else video.addEventListener('loadedmetadata', seekToStart, { once: true });
 
-  function showCaption(scene) {
-    if (scene === currentScene) return;
-    currentScene = scene;
-    currentFrame = undefined;
-    stage.dataset.layout = scene.layout ?? 'detail';
-    byId('section').textContent = scene.label ?? '';
-    byId('headline').textContent = scene.title ?? '';
-    byId('detail').textContent = scene.detail ?? '';
-    tourNotes.hidden = !scene.tour;
-    const action = byId('action');
-    action.replaceChildren();
-    for (const key of scene.keys ?? []) {
-      const badge = document.createElement('kbd');
-      badge.textContent = key;
-      action.append(badge);
+  // 附件不可用或缺少解码器时，提供发布页原片下载。
+  function showDownload() {
+    video.hidden = true;
+    document.querySelector('p').hidden = false;
+  }
+  video.addEventListener('error', showDownload);
+  if (video.error) showDownload();
+
+  // 快速连按空格时，暂停会打断仍在缓冲的播放请求。
+  async function togglePlayback() {
+    if (!video.paused) {
+      video.pause();
+      return;
     }
-    if (scene.download) {
-      const button = document.createElement('a');
-      button.className = 'download';
-      button.href = release;
-      button.textContent = '下载 v1.2.3';
-      action.append(button);
+    try {
+      await video.play();
+    } catch (error) {
+      if (error.name === 'NotSupportedError') showDownload();
     }
   }
 
-  function showFrame(scene, index) {
-    if (currentFrame === index) return;
-    currentFrame = index;
-    if (scene.tour) {
-      const [title, detail] = scene.tour[index];
-      byId('tour-title').textContent = title;
-      byId('tour-detail').textContent = detail;
+  // 原生控件获得焦点后，快捷键交给浏览器处理。
+  document.addEventListener('keydown', event => {
+    if (event.target !== document.body || video.hidden || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.key === ' ') {
+      event.preventDefault();
+      if (!event.repeat) togglePlayback();
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      if (!Number.isFinite(video.duration)) return;
+      event.preventDefault();
+      const offset = event.key === 'ArrowLeft' ? -5 : 5;
+      video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + offset));
     }
-    if (scene.layout === 'mcp') {
-      mcpSteps.forEach((step, i) => step.hidden = i !== index);
-    }
-  }
-
-  function draw(value) {
-    time = Math.max(0, Math.min(duration, value || 0));
-    const scene = scenes.findLast(item => item.at <= time);
-    const elapsed = time - scene.at;
-    const i = scene.frames.findLastIndex(frame => frame[0] <= elapsed);
-    const [start, shot, x, y] = scene.frames[i];
-    const since = elapsed - start;
-    const reveal = 1 - Math.pow(1 - Math.min(1, elapsed / .52), 3);
-    const smooth = n => { n = Math.max(0, Math.min(1, n)); return n * n * (3 - 2 * n); };
-    const fade = shot === 'glassLight' ? .32 : .16;
-    const previousOpacity = i > 0 ? Math.max(0, 1 - since / fade) : 0;
-    showCaption(scene);
-    showFrame(scene, i);
-    if (scene.layout !== 'mcp' && view.getAttribute('src') !== artwork[shot]) view.src = artwork[shot];
-    if (previousOpacity > 0) {
-      const earlier = artwork[scene.frames[i - 1][1]];
-      if (prior.getAttribute('src') !== earlier) prior.src = earlier;
-    }
-    prior.style.opacity = previousOpacity;
-    const camera = 1.015 + .025 * smooth(elapsed / 6);
-    view.style.transform = prior.style.transform = 'scale(' + camera + ')';
-    scan.style.backgroundPosition = (120 - 170 * smooth(elapsed / 1.3)) + '% 0';
-    scan.style.opacity = Math.max(0, 1 - elapsed / 1.6);
-    demo.style.opacity = reveal;
-    demo.style.transform = 'translateY(' + (1 - reveal) * 26 + 'px) scale(' + (.975 + .025 * reveal) + ')';
-    ambient.style.transform = 'translate(' + (Math.sin(time * .15) * 4) + '%, ' + (Math.cos(time * .12) * 3) + '%) rotate(' + (time * .12) + 'deg)';
-    marker.style.opacity = x === undefined || since > .72 ? 0 : 1 - Math.max(0, since - .36) / .36;
-    if (x !== undefined) {
-      marker.style.left = ((x / 1110 - .5) * camera + .5) * 100 + '%';
-      marker.style.top = ((y / 690 - .5) * camera + .5) * 100 + '%';
-      marker.style.scale = 1 + Math.min(.72, since) * .36;
-    }
-    const last = scene.frames.slice(0, i + 1).reverse().find(frame => frame[2] !== undefined);
-    const target = scene.frames.slice(i + 1).find(frame => frame[2] !== undefined);
-    const next = target || last;
-    if (next && scene.layout !== 'mcp') {
-      const from = last || [0, '', next[2] + 100, next[3] + 65];
-      const travel = target ? smooth((elapsed - Math.max(0, target[0] - .75)) / .75) : 1;
-      pointer.style.left = (((from[2] + (next[2] - from[2]) * travel) / 1110 - .5) * camera + .5) * 100 + '%';
-      pointer.style.top = (((from[3] + (next[3] - from[3]) * travel) / 690 - .5) * camera + .5) * 100 + '%';
-      pointer.style.opacity = !target && elapsed - next[0] > 1.1 ? '0' : '1';
-      pointer.style.transform = 'scale(' + (x !== undefined && since < .18 ? .83 : 1) + ')';
-    } else pointer.style.opacity = '0';
-    story.style.transform = 'translateY(' + (1 - reveal) * 12 + 'px)';
-    story.style.opacity = .42 + .58 * reveal;
-    if (scene.layout === 'intro') {
-      const pulse = Math.sin(Math.PI * Math.min(1, elapsed / 2.4));
-      overviewEmblem.style.setProperty('--orbit', 1 + .19 * pulse);
-      const brandEnter = 1 - Math.pow(1 - Math.min(1, elapsed / .9), 3);
-      overviewBrand.style.transform = 'translateY(' + (1 - brandEnter) * 38 + 'px) scale(' + (.94 + .06 * brandEnter) + ')';
-      overviewBrand.style.opacity = brandEnter;
-      overviewSubtitle.style.opacity = .8 + .2 * Math.min(1, elapsed / .55);
-      overviewCards.forEach((card, index) => {
-        const enter = Math.min(1, Math.max(0, (elapsed - .24 * index) / .64));
-        card.style.transform = 'translateY(' + (1 - enter) * 32 + 'px)';
-        card.style.opacity = enter;
-      });
-    }
-    if (scene.layout === 'mcp') {
-      mcpStage.style.opacity = reveal;
-      mcpStage.style.transform = 'translateY(' + (1 - reveal) * 24 + 'px)';
-      signal.style.transform = 'translateX(' + (Math.sin(elapsed * 4) * 5) + 'px) scale(' + (1 + .08 * Math.sin(elapsed * 4)) + ')';
-    }
-    const panelReveal = 1 - Math.pow(1 - Math.min(1, since / .35), 3);
-    const panel = scene.layout === 'mcp' ? mcpSteps[i] : scene.tour ? tourNotes : null;
-    if (panel) {
-      panel.style.transform = 'translateY(' + (1 - panelReveal) * 12 + 'px)';
-      panel.style.opacity = .65 + .35 * panelReveal;
-    }
-    fill.style.transform = 'scaleX(' + time / duration + ')';
-    progress.value = time;
-    byId('time').value = '0:' + String(Math.floor(time)).padStart(2, '0') + ' / 0:' + duration;
-    toggle.textContent = playing ? '暂停' : time >= duration ? '重播' : '播放';
-  }
-
-  function tick(now) {
-    if (playing && lastTick !== undefined) {
-      const next = Math.min(duration, time + (now - lastTick) / 1000);
-      if (next === duration) playing = false;
-      draw(next);
-    }
-    lastTick = now;
-    requestAnimationFrame(tick);
-  }
-
-  toggle.addEventListener('click', () => {
-    playing = !playing;
-    lastTick = undefined;
-    draw(playing && time >= duration ? 0 : time);
-  });
-  progress.addEventListener('input', () => {
-    playing = false;
-    draw(Number(progress.value));
-  });
-  fullscreen.hidden = !document.fullscreenEnabled;
-  fullscreen.addEventListener('click', async () => {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await document.documentElement.requestFullscreen();
-  });
-  document.addEventListener('fullscreenchange', () => {
-    fullscreen.textContent = document.fullscreenElement ? '退出全屏' : '全屏';
-    layout();
-  });
-  addEventListener('resize', layout);
-  layout();
-  window.seek = ms => draw(ms / 1000);
-  Promise.all(Object.values(artwork).map(src => {
-    const img = new Image();
-    img.src = src;
-    return img.decode();
-  })).then(() => {
-    draw(Number(params.get('t')));
-    controls.hidden = frozen;
-    window.__ready = true;
-    if (!frozen) requestAnimationFrame(tick);
   });
 </script>
 </body>

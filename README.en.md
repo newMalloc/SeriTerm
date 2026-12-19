@@ -8,7 +8,11 @@
 
 An open-source Windows serial tool built with C#, WinUI 3 and .NET 8. Send text or HEX, search logs, reconnect automatically, and connect AI clients to your serial data through MCP.
 
-![WinUI 3 workspace and log search with simulated data](docs/images/workspace-winui.png)
+## Demo
+
+https://github.com/user-attachments/assets/7c748617-6a3e-4342-8984-b5712fce1593
+
+**SeriTerm v1.3.1** · 36 seconds · [Watch in browser](https://newmalloc.github.io/SeriTerm/video/) · [Download 1080p video](https://github.com/newMalloc/SeriTerm/releases/download/v1.3.1/SeriTerm-1.3.1-intro-1080p.mp4)
 
 ## Download
 
@@ -68,11 +72,11 @@ The installer defaults to `%LocalAppData%\Programs\SeriTerm`. When switching fro
 
 **UI**
 
+![WinUI 3 workspace and log search with simulated data](docs/images/workspace-winui.png)
+
 - Toggle line numbers, timestamps, wrapping, HEX and auto-scroll in the left sidebar. Monitor, position, size and maximized state are restored on launch.
 - Switch between dark and light themes at runtime, with a custom title bar and a choice of solid, frosted glass, or image backgrounds.
 - Open About from Settings or press <kbd>F1</kbd> to see the version, commit, runtime, and repository links.
-
-[Older feature demo (v1.2.3, previous UI)](https://newmalloc.github.io/SeriTerm/video/)
 
 ## Requirements
 
