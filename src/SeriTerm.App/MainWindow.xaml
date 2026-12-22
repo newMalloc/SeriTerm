@@ -192,6 +192,47 @@
                         </Grid>
                     </Border>
 
+                    <Border x:Name="LogMarksCard" Style="{StaticResource SurfaceCard}" Padding="10"
+                            Visibility="{Binding HasLogMarks, Converter={StaticResource WorkspaceVisibility}}">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="AI 书签与批注" FontWeight="SemiBold" />
+                            <ScrollViewer MaxHeight="176" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding LogMarks}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Spacing="6" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid ColumnSpacing="6">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                                        Padding="8,6" Click="OnLocateLogMark" Tag="{Binding}"
+                                                        AutomationProperties.Name="{Binding Mark.Label}"
+                                                        ToolTipService.ToolTip="定位到日志并暂停跟随">
+                                                    <StackPanel Spacing="2">
+                                                        <TextBlock Text="{Binding Caption}" Style="{StaticResource SecondaryLabel}" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding Mark.Label}" TextWrapping="Wrap" MaxLines="2"
+                                                                   TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Mark.Label}" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Grid.Column="1" Style="{StaticResource WorkspaceIconButtonStyle}"
+                                                        Tag="{Binding}" Click="OnRemoveLogMark"
+                                                        AutomationProperties.Name="移除标记" ToolTipService.ToolTip="移除标记">
+                                                    <FontIcon Glyph="&#xE711;" FontSize="10" />
+                                                </Button>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
+
                     <Expander x:Name="PresetExpander" Header="连接预设" Loaded="OnMaterialExpanderLoaded">
                         <StackPanel Spacing="8">
                             <ComboBox x:Name="PresetCombo" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset, Mode=TwoWay}"

@@ -31,7 +31,9 @@ public sealed record McpFrameQuery(
     McpFrameDirection Direction,
     bool IncludeHex,
     bool IncludeText,
-    int MaxChars)
+    int MaxChars,
+    string? SessionId = null,
+    string? BookmarkId = null)
 {
     public const int DefaultLimit = 50;
     public const int MaxLimit = 500;
@@ -47,7 +49,11 @@ public sealed record McpFrameInfo(
     int Bytes,
     string? Hex,
     string? Text,
-    bool Truncated);
+    bool Truncated,
+    int? OriginalChars = null,
+    bool TextTruncated = false,
+    bool HexTruncated = false,
+    bool? DecodeError = null);
 
 public sealed record McpFramePage(
     IReadOnlyList<McpFrameInfo> Frames,
@@ -55,7 +61,10 @@ public sealed record McpFramePage(
     long OldestCursor,
     long TotalFrames,
     long EvictedFrames,
-    bool HasMore);
+    bool HasMore,
+    string? SessionId = null,
+    bool HistoryTruncated = false,
+    long LatestCursor = 0);
 
 public sealed record McpPatternQuery(
     string Pattern,
@@ -80,7 +89,8 @@ public sealed record McpPatternResult(
     bool TimedOut,
     int ScannedFrames,
     long NextCursor,
-    IReadOnlyList<McpFrameInfo> Frames);
+    IReadOnlyList<McpFrameInfo> Frames,
+    string? SessionId = null);
 
 /// <summary>打开串口时的参数覆盖；为 <c>null</c> 的字段沿用界面上的当前设置。</summary>
 public sealed record McpOpenRequest(
@@ -123,7 +133,11 @@ public sealed record McpStatus(
     long JournalEvictedFrames,
     long LogDroppedLines,
     McpPermission Permission,
-    int ConnectedClients);
+    int ConnectedClients,
+    string? SessionId = null,
+    long OldestCursor = 0,
+    long LatestCursor = 0,
+    McpLinkError? LastLinkError = null);
 
 /// <summary>最后一次打开失败等链路错误，读出来给 AI 解释用。</summary>
 public sealed record McpLinkError(string Message, DateTime Time);
@@ -147,6 +161,14 @@ public interface IMcpSession
     Task<McpStatus> GetStatusAsync(CancellationToken cancellationToken);
 
     Task<McpFramePage> ReadFramesAsync(McpFrameQuery query, CancellationToken cancellationToken);
+
+    Task<McpSearchResult> SearchFramesAsync(McpSearchQuery query, CancellationToken cancellationToken);
+
+    Task<McpLogMark> AddMarkAsync(McpMarkRequest request, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<McpLogMark>> ListMarksAsync(CancellationToken cancellationToken);
+
+    Task<McpLogMark> RemoveMarkAsync(string id, CancellationToken cancellationToken);
 
     Task<McpPatternResult> WaitForPatternAsync(McpPatternQuery query, CancellationToken cancellationToken);
 

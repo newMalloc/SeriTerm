@@ -78,6 +78,11 @@ public sealed class McpSessionDispatcher
                 McpToolCatalog.ListPorts => Ok(await _session.ListPortsAsync(cancellationToken).ConfigureAwait(false)),
                 McpToolCatalog.GetStatus => Ok(await _session.GetStatusAsync(cancellationToken).ConfigureAwait(false)),
                 McpToolCatalog.ReadFrames => await ReadFramesAsync(args, cancellationToken).ConfigureAwait(false),
+                McpToolCatalog.SearchFrames => Ok(await _session.SearchFramesAsync(SearchQuery(args), cancellationToken).ConfigureAwait(false)),
+                McpToolCatalog.AddBookmark or McpToolCatalog.MarkFrame => Ok(await _session.AddMarkAsync(
+                    MarkRequest(args, toolName == McpToolCatalog.AddBookmark), cancellationToken).ConfigureAwait(false)),
+                McpToolCatalog.ListBookmarks => Ok(await _session.ListMarksAsync(cancellationToken).ConfigureAwait(false)),
+                McpToolCatalog.RemoveMark => Ok(await _session.RemoveMarkAsync(args.GetRequiredString("id"), cancellationToken).ConfigureAwait(false)),
                 McpToolCatalog.WaitForPattern => await WaitForPatternAsync(args, cancellationToken).ConfigureAwait(false),
                 McpToolCatalog.Open => await OpenAsync(args, cancellationToken).ConfigureAwait(false),
                 McpToolCatalog.Close => Ok(await _session.CloseAsync(cancellationToken).ConfigureAwait(false)),
@@ -85,6 +90,10 @@ public sealed class McpSessionDispatcher
                 McpToolCatalog.Write => await WriteAsync(args, cancellationToken).ConfigureAwait(false),
                 _ => Fail(McpProtocol.Reasons.UnknownTool, $"没有名为 {toolName} 的工具。"),
             };
+        }
+        catch (McpHistoryException ex)
+        {
+            return Fail(ex.Reason, ex.Message);
         }
         catch (McpArgumentException ex)
         {
@@ -117,10 +126,40 @@ public sealed class McpSessionDispatcher
             Direction: args.GetEnum("direction", McpFrameDirection.Rx),
             IncludeHex: args.GetBool("hex", true),
             IncludeText: args.GetBool("text", true),
-            MaxChars: (int)args.GetLong("maxChars", McpFrameQuery.DefaultMaxChars, minimum: 16, maximum: McpFrameQuery.MaxCharsLimit));
+            MaxChars: (int)args.GetLong("maxChars", McpFrameQuery.DefaultMaxChars, minimum: 16, maximum: McpFrameQuery.MaxCharsLimit),
+            SessionId: args.GetString("sessionId"),
+            BookmarkId: args.GetString("bookmarkId"));
 
         var page = await _session.ReadFramesAsync(query, cancellationToken).ConfigureAwait(false);
         return Ok(page);
+    }
+
+    private static McpSearchQuery SearchQuery(McpArguments args) => new(
+        Pattern: args.GetRequiredString("pattern"),
+        Mode: args.GetEnum("mode", McpPatternMode.Text),
+        CaseSensitive: args.GetBool("caseSensitive", false),
+        Direction: args.GetEnum("direction", McpFrameDirection.Rx),
+        Since: args.GetLong("since", 0, minimum: 0),
+        Until: args.GetOptionalCursor("until"),
+        FromTime: args.GetTime("fromTime"),
+        ToTime: args.GetTime("toTime"),
+        After: args.GetLong("after", 0, minimum: 0),
+        Limit: (int)args.GetLong("limit", McpSearchQuery.DefaultPageSize, 0, McpSearchQuery.MaxPageSize),
+        Context: (int)args.GetLong("context", 0, 0, McpPatternQuery.MaxContextFrames),
+        MaxChars: (int)args.GetLong("maxChars", McpFrameQuery.DefaultMaxChars, 16, McpFrameQuery.MaxCharsLimit),
+        SessionId: args.GetString("sessionId"),
+        BookmarkId: args.GetString("bookmarkId"));
+
+    private static McpMarkRequest MarkRequest(McpArguments args, bool bookmark)
+    {
+        var seq = args.GetOptionalCursor("seq");
+        if (!bookmark && seq is null or 0)
+            throw new McpArgumentException("标注需要有效的帧序号 seq。");
+        var session = seq.HasValue ? args.GetRequiredString("sessionId") : args.GetString("sessionId");
+        var label = (bookmark ? args.GetRequiredString("label") : args.GetString("label") ?? "AI 标记").Trim();
+        if (label.Length is 0 or > McpLogMark.MaxLabelLength || label.Any(char.IsControl))
+            throw new McpArgumentException($"label 应为 1 到 {McpLogMark.MaxLabelLength} 个字符的单行文本。");
+        return new(label, bookmark, session, seq);
     }
 
     private async Task<JsonObject> WaitForPatternAsync(McpArguments args, CancellationToken cancellationToken)
@@ -267,6 +306,7 @@ internal sealed class McpArguments
         "pattern", "mode", "caseSensitive", "timeoutMs", "context", "maxMatches",
         "port", "baudRate", "dataBits", "parity", "stopBits", "handshake", "dtr", "rts",
         "data", "lineEnding",
+        "sessionId", "bookmarkId", "until", "fromTime", "toTime", "after", "seq", "label", "id",
     };
 
     public string GetRequiredString(string name)
@@ -325,6 +365,17 @@ internal sealed class McpArguments
         return number;
     }
 
+    public long? GetOptionalCursor(string name)
+        => TryGet(name, out _) ? GetLong(name, 0, minimum: 0) : null;
+
+    public DateTime? GetTime(string name)
+    {
+        if (!TryGet(name, out var value)) return null;
+        if (value.ValueKind != JsonValueKind.String || !value.TryGetDateTimeOffset(out var time))
+            throw new McpArgumentException($"参数 {name} 应为 ISO 8601 日期时间，例如 2026-12-01T15:47:24+08:00。");
+        return time.LocalDateTime;
+    }
+
     public int? GetOptionalInt(string name, int minimum = int.MinValue, int maximum = int.MaxValue)
         => TryGet(name, out _) ? (int)GetLong(name, 0, minimum, maximum) : null;
 
@@ -338,7 +389,7 @@ internal sealed class McpArguments
             return fallback;
         }
 
-        if (!Enum.TryParse<TEnum>(text, ignoreCase: true, out var value))
+        if (!Enum.TryParse<TEnum>(text, ignoreCase: true, out var value) || !Enum.IsDefined(value))
         {
             throw new McpArgumentException(
                 $"参数 {name} 的值 “{text}” 无效。可选：{string.Join('、', Enum.GetNames<TEnum>().Select(ToCamel))}。");

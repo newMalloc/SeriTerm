@@ -12,6 +12,11 @@ public static class McpToolCatalog
     public const string ListPorts = "serial_list_ports";
     public const string GetStatus = "serial_get_status";
     public const string ReadFrames = "serial_read_frames";
+    public const string SearchFrames = "serial_search_frames";
+    public const string AddBookmark = "serial_add_bookmark";
+    public const string ListBookmarks = "serial_list_bookmarks";
+    public const string MarkFrame = "serial_mark_frame";
+    public const string RemoveMark = "serial_remove_mark";
     public const string WaitForPattern = "serial_wait_for_pattern";
     public const string Open = "serial_open";
     public const string Close = "serial_close";
@@ -24,6 +29,11 @@ public static class McpToolCatalog
         ListPorts,
         GetStatus,
         ReadFrames,
+        SearchFrames,
+        AddBookmark,
+        ListBookmarks,
+        MarkFrame,
+        RemoveMark,
         WaitForPattern,
         Open,
         Close,
@@ -89,10 +99,12 @@ public static class McpToolCatalog
             ReadFrames,
             "读取帧",
             "按游标读取已经收到的帧（一帧 = 一次自动断帧的结果，带到达时间与方向）。"
-            + "首次调用省略 since 取最近的帧；之后把返回的 nextCursor 作为 since 续读，"
-            + "不会重复也不会漏。返回的 droppedEvicted 表示缓冲区已经淘汰掉的更早帧数。",
+            + "从最早保留帧或书签之后开始。用 nextCursor 作为 since 续读，historyTruncated 提示历史缺口，"
+            + "textTruncated/hexTruncated 表示显示截断，decodeError 表示按当前编码逐帧解码有异常。",
             ObjectSchema(
             [
+                ("sessionId", String("从上次响应原样传回，防止应用重启后误用旧游标。")),
+                ("bookmarkId", String("从此书签之后读，与 since 同时提供时取较晚者。")),
                 ("since", Integer("起始游标：上次返回的 nextCursor。省略表示从缓冲区里最早的一帧开始读。", minimum: 0)),
                 ("limit", Integer($"本次最多返回多少帧，默认 {McpFrameQuery.DefaultLimit}，上限 {McpFrameQuery.MaxLimit}。", 1, McpFrameQuery.MaxLimit)),
                 ("direction", Enum("方向过滤：rx 设备→本机（默认）、tx 本机→设备、system 工具提示、all 全部。", "rx", "tx", "system", "all")),
@@ -101,6 +113,48 @@ public static class McpToolCatalog
                 ("maxChars", Integer($"每个字段最多返回多少字符，默认 {McpFrameQuery.DefaultMaxChars}，上限 {McpFrameQuery.MaxCharsLimit}。超出会被截断并置 truncated=true。", 16, McpFrameQuery.MaxCharsLimit)),
             ]),
             readOnly: true),
+
+        SearchFrames => Tool(SearchFrames, "搜索历史帧",
+            "在当前应用的帧缓冲中搜索。matchedFrames 是命中帧数，occurrences 是不重叠出现次数。"
+            + "首末时间和相邻命中帧间隔（毫秒）按完整范围计算。检查 historyTruncated 和 decodeErrors。"
+            + "续页保留条件，传回 sessionId、until 和 after=nextAfter。",
+            ObjectSchema(
+            [
+                ("pattern", String($"关键字、正则或 HEX 字节串，最多 {McpSearchQuery.MaxPatternLength} 字符。")),
+                ("mode", Enum("默认 text。", "text", "regex", "hex")),
+                ("caseSensitive", Boolean("区分大小写，默认 false。")),
+                ("direction", Enum("默认 rx。", "rx", "tx", "system", "all")),
+                ("sessionId", String("校验所属的应用会话。")),
+                ("bookmarkId", String("从书签之后查，与 since 同时提供时取较晚者。")),
+                ("since", Integer("起始游标，不含。", 0)),
+                ("until", Integer("结束游标，含，默认当前最新序号。", 0)),
+                ("fromTime", String("含起点，ISO 8601 日期时间，默认电脑本地时区。")),
+                ("toTime", String("含终点，ISO 8601 日期时间。")),
+                ("after", Integer("上一页 nextAfter，仅影响明细。", 0)),
+                ("limit", Integer("命中明细条数，默认 5，0 只取统计。", 0, McpSearchQuery.MaxPageSize)),
+                ("context", Integer($"每次命中前后各取几帧，沿用筛选范围，含上下文每页最多 {McpSearchQuery.MaxPageFrames} 帧。", 0, McpPatternQuery.MaxContextFrames)),
+                ("maxChars", Integer("每字段字符上限，默认 512，不影响匹配。", 16, McpFrameQuery.MaxCharsLimit)),
+            ], required: ["pattern"]), readOnly: true),
+
+        AddBookmark => Tool(AddBookmark, "添加测试书签", "在应用内记录当前最新游标或指定帧。返回的 id 用作 bookmarkId。不会向串口发送数据。",
+            ObjectSchema([
+                ("label", String("单行书签名。")),
+                ("sessionId", String("指定 seq 时必填。")),
+                ("seq", Integer("指定书签位置，默认当前最新游标。", 0)),
+            ], required: ["label"]), readOnly: false, localOnly: true),
+
+        ListBookmarks => Tool(ListBookmarks, "列出书签和批注", "列出本次应用会话的书签和帧批注。expired 表示 MCP 缓冲已淘汰相关历史。",
+            ObjectSchema([]), readOnly: true),
+
+        MarkFrame => Tool(MarkFrame, "标记日志帧", "按 sessionId 和 seq 高亮帧，可附批注。仅用户点击定位时跳转，不写入串口或日志。",
+            ObjectSchema([
+                ("sessionId", String("读帧或搜索返回的 sessionId。")),
+                ("seq", Integer("目标帧序号。", 1)),
+                ("label", String("可选的单行批注。")),
+            ], required: ["sessionId", "seq"]), readOnly: false, localOnly: true),
+
+        RemoveMark => Tool(RemoveMark, "移除书签或批注", "仅移除指定 id 的本地标记，保留原日志。",
+            ObjectSchema([("id", String("书签或批注 id。"))], required: ["id"]), readOnly: false, localOnly: true),
 
         WaitForPattern => Tool(
             WaitForPattern,
@@ -172,7 +226,7 @@ public static class McpToolCatalog
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, "未登记的工具名。"),
     };
 
-    private static JsonObject Tool(string name, string title, string description, JsonObject inputSchema, bool readOnly)
+    private static JsonObject Tool(string name, string title, string description, JsonObject inputSchema, bool readOnly, bool localOnly = false)
         => new()
         {
             ["name"] = name,
@@ -184,9 +238,9 @@ public static class McpToolCatalog
                 ["readOnlyHint"] = readOnly,
 
                 // 写串口可能改设备状态（甚至把它写进 bootloader），按"可能有破坏性"如实标注
-                ["destructiveHint"] = !readOnly,
+                ["destructiveHint"] = !readOnly && !localOnly,
                 ["idempotentHint"] = readOnly,
-                ["openWorldHint"] = true,
+                ["openWorldHint"] = !localOnly,
             },
         };
 

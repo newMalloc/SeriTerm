@@ -119,6 +119,23 @@ public class McpSessionDispatcherTests
         Assert.Equal(3, session.Writes.Count);
     }
 
+    [Theory]
+    [InlineData(McpToolCatalog.SearchFrames, """{"pattern":"ok","fromTime":"15:47:24"}""")]
+    [InlineData(McpToolCatalog.SearchFrames, """{"pattern":"ok","direction":"999"}""")]
+    [InlineData(McpToolCatalog.SearchFrames, """{"pattern":"ok","limit":-1}""")]
+    [InlineData(McpToolCatalog.AddBookmark, """{"label":"   "}""")]
+    [InlineData(McpToolCatalog.MarkFrame, """{"seq":1}""")]
+    [InlineData(McpToolCatalog.MarkFrame, """{"sessionId":"test"}""")]
+    public async Task 历史查询与标记拒绝无效参数(string tool, string arguments)
+    {
+        var session = new FakeSession();
+        var (isError, text) = await CallAsync(new McpSessionDispatcher(session), tool, arguments);
+        Assert.True(isError);
+        Assert.Contains("invalid_params", text);
+        Assert.Empty(session.Writes);
+        Assert.Empty(session.Audits);
+    }
+
     [Fact]
     public async Task 未知参数_报错并列出可用参数名()
     {
@@ -239,7 +256,10 @@ public class McpSessionDispatcherTests
 
             // 描述是模型唯一的说明书，不能空着
             Assert.False(string.IsNullOrWhiteSpace(tool["description"]!.GetValue<string>()), name);
-            Assert.Equal(McpToolCatalog.RequiresFullPermission(name), !tool["annotations"]!["readOnlyHint"]!.GetValue<bool>());
+            var localEdit = name is McpToolCatalog.AddBookmark or McpToolCatalog.MarkFrame or McpToolCatalog.RemoveMark;
+            var annotations = tool["annotations"]!;
+            Assert.Equal(localEdit || McpToolCatalog.RequiresFullPermission(name), !annotations["readOnlyHint"]!.GetValue<bool>());
+            Assert.Equal(McpToolCatalog.RequiresFullPermission(name), annotations["destructiveHint"]!.GetValue<bool>());
         }
     }
 
@@ -288,6 +308,18 @@ public class McpSessionDispatcherTests
             => Task.FromResult<IReadOnlyList<McpPortInfo>>([new McpPortInfo("COM5", "COM5 (USB-SERIAL)", true)]);
 
         public Task<McpStatus> GetStatusAsync(CancellationToken cancellationToken) => Task.FromResult(BuildStatus());
+
+        public Task<McpSearchResult> SearchFramesAsync(McpSearchQuery query, CancellationToken cancellationToken)
+            => Task.FromResult(McpHistory.Search(new FrameJournal(), query, System.Text.Encoding.UTF8, cancellationToken));
+
+        public Task<McpLogMark> AddMarkAsync(McpMarkRequest request, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<McpLogMark>> ListMarksAsync(CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<McpLogMark>>([]);
+
+        public Task<McpLogMark> RemoveMarkAsync(string id, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
 
         public Task<McpFramePage> ReadFramesAsync(McpFrameQuery query, CancellationToken cancellationToken)
         {

@@ -5,8 +5,26 @@ namespace SeriTerm.Core.Mcp;
 /// <summary>帧缓冲里的一帧。<see cref="Raw"/> 直接复用显示行持有的数组（只读、不复制）。</summary>
 public readonly record struct JournalFrame(long Seq, DateTime Time, LineDirection Direction, byte[] Raw, int DisplayLength)
 {
-    /// <summary>有效载荷（分隔符断帧时不带行尾分隔符）。</summary>
+    /// <summary>MCP 按原始帧读取和匹配，包含实际接收到的行尾分隔符。</summary>
     public ReadOnlySpan<byte> Payload => Raw.AsSpan(0, Math.Clamp(DisplayLength, 0, Raw.Length));
+}
+
+/// <summary>与同一次读取配套的游标边界。序号只在一个应用会话内有效。</summary>
+public readonly record struct JournalWindow(string SessionId, long Oldest, long Latest, long Total, long Evicted,
+    long EvictedThrough, DateTime? LatestEvictedTime)
+{
+    public void ValidateSession(string? sessionId)
+    {
+        if (sessionId is not null && sessionId != SessionId)
+            throw new McpHistoryException(McpProtocol.Reasons.SessionMismatch, "来自另一个 SeriTerm 会话，请重新获取 sessionId 和帧序号。");
+    }
+
+    public void ValidateBookmark(long since)
+    {
+        if (since < EvictedThrough)
+            throw new McpHistoryException(McpProtocol.Reasons.CursorExpired,
+                $"书签后的部分历史已淘汰，当前最早可读序号为 {Oldest}。请重新选取范围。");
+    }
 }
 
 /// <summary>
@@ -35,6 +53,38 @@ public sealed class FrameJournal
     private long _lastSeq;
     private long _totalFrames;
     private long _evictedFrames;
+    private long _evictedThrough;
+    private DateTime? _latestEvictedTime;
+
+    public string SessionId { get; } = Guid.NewGuid().ToString("N");
+
+    public JournalWindow Window
+    {
+        get
+        {
+            lock (_gate)
+                return new(SessionId, _frames.TryPeek(out var first) ? first.Seq : 0, _lastSeq,
+                    _totalFrames, _evictedFrames, _evictedThrough, _latestEvictedTime);
+        }
+    }
+
+    /// <summary>只在锁内复制帧引用与边界，解码和正则匹配不会阻塞接收线程。</summary>
+    public (JournalFrame[] Frames, JournalWindow Window) Snapshot()
+    {
+        lock (_gate)
+            return (_frames.ToArray(), Window);
+    }
+
+    /// <summary>按稳定序号查找，避免在界面线程为单个标记复制整个缓冲。</summary>
+    public JournalFrame? Find(long seq)
+    {
+        lock (_gate)
+        {
+            foreach (var frame in _frames)
+                if (frame.Seq == seq) return frame;
+            return null;
+        }
+    }
 
     public FrameJournal(int maxFrames = DefaultMaxFrames, long maxBytes = DefaultMaxBytes)
     {
@@ -92,7 +142,7 @@ public sealed class FrameJournal
         }
     }
 
-    /// <summary>因为超出预算（或用户清空日志）而消失的帧数。</summary>
+    /// <summary>因为超出预算或清空缓冲而消失的帧数。</summary>
     public long EvictedFrames
     {
         get
@@ -105,8 +155,7 @@ public sealed class FrameJournal
     }
 
     /// <summary>
-    /// 把一批显示行收进缓冲。在界面线程调用（与日志区同一处），
-    /// 但本方法自身加锁，读侧可以随便在别的线程上读。
+    /// 按接收管线顺序收录帧，独立于界面的暂停、显示队列和显示清空操作。
     /// </summary>
     public void Append(IReadOnlyList<DisplayLine> lines)
     {
@@ -139,14 +188,12 @@ public sealed class FrameJournal
         }
     }
 
-    /// <summary>清空缓冲（用户点"清空显示"时跟着清），已淘汰计数继续累加，游标不回退。</summary>
+    /// <summary>清空帧缓冲，已淘汰计数继续累加，游标不回退。</summary>
     public void Clear()
     {
         lock (_gate)
         {
-            _evictedFrames += _frames.Count;
-            _frames.Clear();
-            _totalBytes = 0;
+            RemoveOldest(_frames.Count);
         }
     }
 
@@ -159,6 +206,10 @@ public sealed class FrameJournal
         long since,
         int limit,
         McpFrameDirection direction)
+        => Read(since, limit, direction, out _);
+
+    public (List<JournalFrame> Frames, long Cursor, bool HasMore) Read(
+        long since, int limit, McpFrameDirection direction, out JournalWindow window)
     {
         var result = new List<JournalFrame>(Math.Min(Math.Max(limit, 1), 64));
         var effectiveLimit = Math.Max(1, limit);
@@ -167,6 +218,7 @@ public sealed class FrameJournal
 
         lock (_gate)
         {
+            window = Window;
             foreach (var frame in _frames)
             {
                 if (frame.Seq <= since)
@@ -274,9 +326,17 @@ public sealed class FrameJournal
         var chunk = Math.Min(MinEvictChunk, Math.Max(1, MaxFrames / 2));
         var count = Math.Min(_frames.Count, Math.Max(Math.Max(target, byBytes), chunk));
 
+        RemoveOldest(count);
+    }
+
+    private void RemoveOldest(int count)
+    {
         for (var i = 0; i < count; i++)
         {
             var frame = _frames.Dequeue();
+            _evictedThrough = frame.Seq;
+            // 转发、断帧延迟可能使时间戳局部逆序，不能只看最后淘汰的帧。
+            if (_latestEvictedTime is null || frame.Time > _latestEvictedTime) _latestEvictedTime = frame.Time;
             _totalBytes -= frame.Raw.Length;
             _evictedFrames++;
         }

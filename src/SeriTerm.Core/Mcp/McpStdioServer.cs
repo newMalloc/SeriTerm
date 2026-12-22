@@ -234,7 +234,8 @@ public sealed class McpStdioServer
             + Environment.NewLine
             + "1. 回答任何关于设备当前情况的问题前，先调用 serial_get_status 看当前状态（是否已打开、端口与串口参数、收发字节数、断帧方式），不要凭猜测回答。"
             + Environment.NewLine
-            + "2. 读帧请用 serial_read_frames 的游标：首次省略 since 取最近的帧，之后把返回的 nextCursor 原样传回 since 续读，这样既不会重复也不会漏。"
+            + "2. 查历史、统计频率优先用 serial_search_frames，limit=0 只取统计。serial_read_frames 用 sessionId 和 since=nextCursor 续读。"
+            + "测试前可用 serial_add_bookmark，之后传 bookmarkId 回溯。展示证据用 serial_mark_frame，用户自行决定是否跳转。"
             + Environment.NewLine
             + "3. 需要等设备打印某段内容时用 serial_wait_for_pattern（可以等重启后的第一行、等 OK、等 panic），比让用户手动复制日志可靠。"
             + Environment.NewLine

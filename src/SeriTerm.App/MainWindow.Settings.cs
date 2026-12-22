@@ -205,7 +205,7 @@ public sealed partial class MainWindow
 
     private void ApplySurfaceMaterial(bool translucent, bool useDesktop, bool dark, int transparency)
     {
-        Border[] panels = [ConnectionCard, LogActionsCard, LogCard, SendCard, StatusBar];
+        Border[] panels = [ConnectionCard, LogActionsCard, LogMarksCard, LogCard, SendCard, StatusBar];
         byte alpha = (byte)Math.Round(255 * (1 - Math.Clamp(transparency, 0, 100) / 130.0));
         var color = dark ? ColorHelper.FromArgb(alpha, 28, 31, 36) : ColorHelper.FromArgb(alpha, 255, 255, 255);
         _surfaceBrush = translucent ? new SolidColorBrush(color) : null;

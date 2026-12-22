@@ -18,6 +18,7 @@
                               TxBrush="{ThemeResource TxForegroundBrush}"
                               SubtleBrush="{ThemeResource SubtleForegroundBrush}"
                               MatchBrush="{ThemeResource MatchHighlightBrush}"
+                              MarkBrush="{ThemeResource RowSelectionBrush}"
                               CurrentMatchBrush="{ThemeResource CurrentMatchHighlightBrush}"
                               SelectionHighlightBrush="{ThemeResource SelectionBrush}">
             <controls:LogViewport.ContextFlyout>

@@ -241,24 +241,21 @@ public partial class MainViewModel : IMcpSession
 
     public Task<McpStatus> GetStatusAsync(CancellationToken cancellationToken) => OnUiAsync(BuildStatus);
 
-    public Task<McpFramePage> ReadFramesAsync(McpFrameQuery query, CancellationToken cancellationToken)
+    public async Task<McpFramePage> ReadFramesAsync(McpFrameQuery query, CancellationToken cancellationToken)
     {
-        var (frames, cursor, hasMore) = _mcpJournal.Read(query.Since, query.Limit, query.Direction);
+        if (query.BookmarkId is { } id)
+            query = query with { Since = await ResolveBookmarkAsync(id, query.Since).ConfigureAwait(false) };
+        cancellationToken.ThrowIfCancellationRequested();
+        return McpHistory.Read(_mcpJournal, query, StatefulTextDecoder.Resolve(EncodingName));
+    }
+
+    public async Task<McpSearchResult> SearchFramesAsync(McpSearchQuery query, CancellationToken cancellationToken)
+    {
+        if (query.BookmarkId is { } id)
+            query = query with { Since = await ResolveBookmarkAsync(id, query.Since).ConfigureAwait(false) };
         var encoding = StatefulTextDecoder.Resolve(EncodingName);
-        var described = new List<McpFrameInfo>(frames.Count);
-
-        foreach (var frame in frames)
-        {
-            described.Add(DescribeFrame(frame, encoding, query.IncludeHex, query.IncludeText, query.MaxChars));
-        }
-
-        return Task.FromResult(new McpFramePage(
-            described,
-            cursor,
-            _mcpJournal.OldestSeq,
-            _mcpJournal.TotalFrames,
-            _mcpJournal.EvictedFrames,
-            hasMore));
+        return await Task.Run(() => McpHistory.Search(_mcpJournal, query, encoding, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<McpPatternResult> WaitForPatternAsync(McpPatternQuery query, CancellationToken cancellationToken)
@@ -291,7 +288,8 @@ public partial class MainViewModel : IMcpSession
                 // 该变量的作用域会跨过本方法后面的 await，而"async 里跨 await 用 ref struct 局部变量"
                 // 至今仍是预览特性（CS8652），一旦启用，正式语言版本下整个项目都编不过。
                 // 直接把属性作为实参内联即可——不引入 ref struct 局部变量，合法且无额外分配。
-                var text = matcher.NeedsText ? McpPatternMatcher.Decode(frame.Payload, encoding) : string.Empty;
+                var text = matcher.NeedsText ? McpPatternMatcher.Decode(frame.Payload,
+                    frame.Direction == LineDirection.System ? Encoding.UTF8 : encoding) : string.Empty;
 
                 if (matcher.IsMatch(frame.Payload, text))
                 {
@@ -433,6 +431,7 @@ public partial class MainViewModel : IMcpSession
 
     private McpStatus BuildStatus()
     {
+        var window = _mcpJournal.Window;
         var current = _transport.CurrentSettings;
         var baudRate = current?.BaudRate
             ?? (int.TryParse(BaudRateText?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : null);
@@ -457,11 +456,15 @@ public partial class MainViewModel : IMcpSession
             TimestampEnabled: ShowTimestamp,
             ReconnectStatus: ReconnectStatusText ?? string.Empty,
             AutoReconnect: AutoReconnect,
-            JournalFrames: _mcpJournal.Count,
-            JournalEvictedFrames: _mcpJournal.EvictedFrames,
+            JournalFrames: window.Total - window.Evicted,
+            JournalEvictedFrames: window.Evicted,
             LogDroppedLines: Log.DroppedLines,
             Permission: Permission,
-            ConnectedClients: McpClientCount);
+            ConnectedClients: McpClientCount,
+            SessionId: window.SessionId,
+            OldestCursor: window.Oldest,
+            LatestCursor: window.Latest,
+            LastLinkError: LastError);
     }
 
     /// <summary>把本次请求合到界面当前设置上（只读界面状态，必须在界面线程调用）。</summary>
@@ -523,51 +526,7 @@ public partial class MainViewModel : IMcpSession
     private static string ToCamel(string name)
         => string.IsNullOrEmpty(name) ? name : char.ToLowerInvariant(name[0]) + name[1..];
 
-    private static McpFrameInfo DescribeFrame(JournalFrame frame, Encoding encoding, bool includeHex, bool includeText, int maxChars)
-    {
-        var payload = frame.Payload;
-        string? hex = null;
-        string? text = null;
-        var truncated = false;
-
-        if (includeHex)
-        {
-            // 一个字节写成 "FF " 是 3 个字符，按字符预算换算回来
-            var maxBytes = Math.Max(1, maxChars / 3);
-            var slice = payload.Length > maxBytes ? payload[..maxBytes] : payload;
-
-            if (payload.Length > maxBytes)
-            {
-                truncated = true;
-            }
-
-            hex = HexCodec.Format(slice);
-        }
-
-        if (includeText)
-        {
-            var decoded = encoding.GetString(payload);
-
-            if (decoded.Length > maxChars)
-            {
-                decoded = decoded[..maxChars];
-                truncated = true;
-            }
-
-            text = decoded;
-        }
-
-        return new McpFrameInfo(
-            frame.Seq,
-            frame.Time,
-            FrameJournal.ToProtocolText(frame.Direction),
-            frame.Raw.Length,
-            hex,
-            text,
-            truncated);
-    }
-
-    private static McpPatternResult BuildPatternResult(
+    private McpPatternResult BuildPatternResult(
         List<JournalFrame> frames,
         bool matched,
         bool timedOut,
@@ -576,11 +535,12 @@ public partial class MainViewModel : IMcpSession
         Encoding encoding,
         int maxChars)
     {
+        var formatter = new McpFrameFormatter(encoding);
         var described = frames
-            .Select(frame => DescribeFrame(frame, encoding, includeHex: true, includeText: true, maxChars))
+            .Select(frame => formatter.Describe(frame, includeHex: true, includeText: true, maxChars))
             .ToList();
 
-        return new McpPatternResult(matched, timedOut, scanned, cursor, described);
+        return new McpPatternResult(matched, timedOut, scanned, cursor, described, _mcpJournal.SessionId);
     }
 
     /// <summary>回到界面线程取值。</summary>

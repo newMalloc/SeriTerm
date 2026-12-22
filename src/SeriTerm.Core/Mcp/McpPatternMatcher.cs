@@ -33,28 +33,31 @@ public sealed class McpPatternMatcher
     public bool NeedsText => _mode is McpPatternMode.Text or McpPatternMode.Regex;
 
     public static bool TryCreate(McpPatternQuery query, out McpPatternMatcher? matcher, out string error)
+        => TryCreate(query.Pattern, query.Mode, query.CaseSensitive, out matcher, out error);
+
+    public static bool TryCreate(string pattern, McpPatternMode mode, bool caseSensitive, out McpPatternMatcher? matcher, out string error)
     {
         matcher = null;
         error = string.Empty;
 
-        if (string.IsNullOrEmpty(query.Pattern))
+        if (string.IsNullOrEmpty(pattern))
         {
             error = "pattern 不能为空。";
             return false;
         }
 
-        var comparison = query.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        var comparison = caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 
-        switch (query.Mode)
+        switch (mode)
         {
             case McpPatternMode.Hex:
-                if (!HexCodec.TryParse(query.Pattern, out var bytes, out var hexError))
+                if (!HexCodec.TryParse(pattern, out var bytes, out var hexError) || bytes.Length == 0)
                 {
                     error = $"hex 模式下的 pattern 解析失败：{hexError}";
                     return false;
                 }
 
-                matcher = new McpPatternMatcher(McpPatternMode.Hex, query.Pattern, comparison, null, bytes);
+                matcher = new McpPatternMatcher(mode, pattern, comparison, null, bytes);
                 return true;
 
             case McpPatternMode.Regex:
@@ -62,13 +65,13 @@ public sealed class McpPatternMatcher
                 {
                     var options = RegexOptions.CultureInvariant;
 
-                    if (!query.CaseSensitive)
+                    if (!caseSensitive)
                     {
                         options |= RegexOptions.IgnoreCase;
                     }
 
-                    var regex = new Regex(query.Pattern, options, RegexTimeout);
-                    matcher = new McpPatternMatcher(McpPatternMode.Regex, query.Pattern, comparison, regex, []);
+                    var regex = new Regex(pattern, options, RegexTimeout);
+                    matcher = new McpPatternMatcher(mode, pattern, comparison, regex, []);
                     return true;
                 }
                 catch (ArgumentException ex)
@@ -78,7 +81,7 @@ public sealed class McpPatternMatcher
                 }
 
             default:
-                matcher = new McpPatternMatcher(McpPatternMode.Text, query.Pattern, comparison, null, []);
+                matcher = new McpPatternMatcher(mode, pattern, comparison, null, []);
                 return true;
         }
     }
@@ -90,6 +93,32 @@ public sealed class McpPatternMatcher
         McpPatternMode.Regex => TryRegex(text),
         _ => text.Contains(_text, _comparison),
     };
+
+    /// <summary>统计帧内不重叠的命中。超时交由查询层报告，避免返回不完整的统计。</summary>
+    public int Count(ReadOnlySpan<byte> payload, ReadOnlySpan<char> text)
+    {
+        if (_regex is not null) return _regex.Count(text);
+        var count = 0;
+        if (_mode == McpPatternMode.Hex)
+        {
+            int offset;
+            while ((offset = payload.IndexOf(_bytes)) >= 0)
+            {
+                count++;
+                payload = payload[(offset + _bytes.Length)..];
+            }
+        }
+        else
+        {
+            int offset;
+            while ((offset = text.IndexOf(_text, _comparison)) >= 0)
+            {
+                count++;
+                text = text[(offset + _text.Length)..];
+            }
+        }
+        return count;
+    }
 
     private bool TryRegex(ReadOnlySpan<char> text)
     {

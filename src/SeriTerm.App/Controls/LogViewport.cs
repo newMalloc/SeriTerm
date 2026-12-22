@@ -29,6 +29,7 @@ public sealed partial class LogViewport : UserControl
     public static readonly DependencyProperty TxBrushProperty = RegisterBrush(nameof(TxBrush));
     public static readonly DependencyProperty SubtleBrushProperty = RegisterBrush(nameof(SubtleBrush));
     public static readonly DependencyProperty MatchBrushProperty = RegisterBrush(nameof(MatchBrush));
+    public static readonly DependencyProperty MarkBrushProperty = RegisterBrush(nameof(MarkBrush));
     public static readonly DependencyProperty CurrentMatchBrushProperty = RegisterBrush(nameof(CurrentMatchBrush));
     public static readonly DependencyProperty SelectionHighlightBrushProperty = RegisterBrush(nameof(SelectionHighlightBrush));
 
@@ -88,6 +89,7 @@ public sealed partial class LogViewport : UserControl
     private string _searchQuery = string.Empty;
     private bool _searchCaseSensitive;
     private DisplayLine? _currentMatch;
+    private HashSet<long> _markedSequences = [];
     private RowCaret? _pendingMatch;
 
     public LogViewport()
@@ -157,6 +159,7 @@ public sealed partial class LogViewport : UserControl
     public Brush? MatchBrush { get => (Brush?)GetValue(MatchBrushProperty); set => SetValue(MatchBrushProperty, value); }
     public Brush? CurrentMatchBrush { get => (Brush?)GetValue(CurrentMatchBrushProperty); set => SetValue(CurrentMatchBrushProperty, value); }
     public Brush? SelectionHighlightBrush { get => (Brush?)GetValue(SelectionHighlightBrushProperty); set => SetValue(SelectionHighlightBrushProperty, value); }
+    public Brush? MarkBrush { get => (Brush?)GetValue(MarkBrushProperty); set => SetValue(MarkBrushProperty, value); }
 
     public string PresentationFontFamily { get; private set; } = "Consolas";
     public double PresentationFontSize { get; private set; } = 13;
@@ -251,6 +254,13 @@ public sealed partial class LogViewport : UserControl
         _following = follow;
         if (follow)
             QueueRender();
+    }
+
+    internal void SetMarks(IEnumerable<long> sequences)
+    {
+        _markedSequences = sequences.ToHashSet();
+        _highlightVersion++;
+        QueueRender();
     }
 
     internal void SetSearch(string query, bool caseSensitive, DisplayLine? currentMatch)
@@ -664,11 +674,18 @@ public sealed partial class LogViewport : UserControl
         row.HighlightVersion = _highlightVersion;
         row.Text.TextHighlighters.Clear();
         var record = _document!.Lines[row.Index];
+        var marked = _markedSequences.Contains(record.Sequence) && MarkBrush is SolidColorBrush;
         if (SubtleBrush is SolidColorBrush prefixColor)
         {
-            var prefix = new TextHighlighter { Foreground = prefixColor, Background = _canvas.Background };
+            var prefix = new TextHighlighter { Foreground = prefixColor, Background = marked ? MarkBrush : _canvas.Background };
             prefix.Ranges.Add(new TextRange { StartIndex = 0, Length = row.PrefixLength });
             row.Text.TextHighlighters.Add(prefix);
+        }
+        if (marked && row.Length > row.PrefixLength)
+        {
+            var marker = new TextHighlighter { Foreground = row.Text.Foreground, Background = MarkBrush };
+            marker.Ranges.Add(new TextRange { StartIndex = row.PrefixLength, Length = row.Length - row.PrefixLength });
+            row.Text.TextHighlighters.Add(marker);
         }
         if (_searchQuery.Length != 0 && record.IsMatch)
         {

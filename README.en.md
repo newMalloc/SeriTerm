@@ -61,12 +61,11 @@ The installer defaults to `%LocalAppData%\Programs\SeriTerm`. When switching fro
 **AI access (MCP)**
 
 - Built-in [MCP](https://modelcontextprotocol.io) server; Claude Desktop / Cursor / VS Code can read the device output
-  directly — left panel "AI 接入" → "复制配置" to connect
+  directly — left panel "AI 接入" → "复制客户端配置" to connect
 - `serial_wait_for_pattern` blocks until the requested text appears (first line after a reboot, `OK`, `panic`) instead of polling
-- Reads return frames already split by your framing settings, with arrival time, direction and a cursor; incremental
-  reads neither duplicate nor miss
-- Read-only by default: write tools are absent from the tool list. Tick "允许 AI 发送数据（完全权限）" to enable sending;
-  the status bar shows the current tier
+- `serial_search_frames` filters by time, cursor and direction, counts frames and occurrences separately, and reports intervals with paginated context
+- Bookmark a test run and read from that point. AI annotations highlight frames in the log. Click a sidebar entry to jump to it
+- Read-only access hides serial control and send tools by default. Tick "允许 AI 控制与发送" to enable sending. The status bar shows the current tier
 - Sends are capped at 4096 bytes per call and 3 per second, and leave an `[AI]` audit line in the log
 - Local named pipe only, current user only, no network port; see [docs/mcp.md](docs/mcp.md) (Chinese)
 

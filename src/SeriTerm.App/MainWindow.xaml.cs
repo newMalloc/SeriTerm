@@ -332,6 +332,18 @@ public sealed partial class MainWindow : Window
 
     private void OnLogSearchClick(object sender, RoutedEventArgs e) => LogViewControl.FocusSearch();
 
+    private void OnLocateLogMark(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: LogMarkItem item })
+            _viewModel.LocateLogMark(item);
+    }
+
+    private void OnRemoveLogMark(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: LogMarkItem item })
+            _viewModel.RemoveLogMark(item);
+    }
+
     private void OnAboutClick(object sender, RoutedEventArgs e) => ShowAbout();
 
     private async void ShowAbout()

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Collections.Specialized;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -70,6 +71,7 @@ public sealed partial class LogView : UserControl
         {
             previous.Log.ContentChanged -= OnContentChanged;
             previous.Log.SearchChanged -= OnSearchChanged;
+            previous.LogMarks.CollectionChanged -= OnMarksChanged;
             previous.PropertyChanged -= OnViewModelPropertyChanged;
             previous.ScrollToLineRequested -= OnScrollToLineRequested;
             previous.ScrollToEndRequested -= OnScrollToEndRequested;
@@ -80,6 +82,7 @@ public sealed partial class LogView : UserControl
         {
             viewModel.Log.ContentChanged += OnContentChanged;
             viewModel.Log.SearchChanged += OnSearchChanged;
+            viewModel.LogMarks.CollectionChanged += OnMarksChanged;
             viewModel.PropertyChanged += OnViewModelPropertyChanged;
             viewModel.ScrollToLineRequested += OnScrollToLineRequested;
             viewModel.ScrollToEndRequested += OnScrollToEndRequested;
@@ -89,12 +92,17 @@ public sealed partial class LogView : UserControl
             return;
 
         LogText.SetDocument(viewModel?.Log);
+        UpdateMarks();
         UpdatePresentation();
         OnSearchChanged(this, EventArgs.Empty);
         UpdateOverlays();
     }
 
     private void OnContentChanged(object? sender, LogContentChange change) => LogText.UpdateDocument(change);
+
+    private void OnMarksChanged(object? sender, NotifyCollectionChangedEventArgs e) => UpdateMarks();
+
+    private void UpdateMarks() => LogText.SetMarks(_viewModel?.LogMarks.Select(item => item.TargetSequence) ?? []);
 
     private void OnSearchChanged(object? sender, EventArgs e)
     {

@@ -61,6 +61,10 @@ public static class McpProtocol
     public static class Reasons
     {
         public const string InvalidParams = "invalid_params";
+        public const string SessionMismatch = "session_mismatch";
+        public const string CursorExpired = "cursor_expired";
+        public const string InvalidCursor = "invalid_cursor";
+        public const string SearchTimeout = "search_timeout";
         public const string UnknownTool = "unknown_tool";
         public const string PermissionDenied = "permission_denied";
         public const string RateLimited = "rate_limited";
