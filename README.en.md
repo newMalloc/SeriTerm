@@ -16,115 +16,56 @@ https://github.com/user-attachments/assets/7c748617-6a3e-4342-8984-b5712fce1593
 
 ## Download
 
-Download the [latest release](https://github.com/newMalloc/SeriTerm/releases/latest) for Windows x64. For regular use, choose **`-setup.exe`** and launch directly from the Start menu.
+[Get the latest release](https://github.com/newMalloc/SeriTerm/releases/latest) for Windows 10 1809 or later (x64).
 
-| File | Runtime | Use case |
-|---|---|---|
-| `SeriTerm-<version>-win-x64-setup.exe` | .NET and Windows App SDK included | Per-user offline installer with uninstaller |
-| `SeriTerm-<version>-win-x64.exe` | Windows App SDK included, offers to install .NET if needed | Smaller portable download |
-| `SeriTerm-<version>-win-x64-full.exe` | .NET and Windows App SDK included | Offline portable use |
+| Edition | Filename suffix | Requirements |
+| --- | --- | --- |
+| **Installer (recommended)** | `-win-x64-setup.exe` | Includes the runtime. Install offline and launch from the Start menu |
+| Lightweight portable | `-win-x64.exe` | Requires .NET 8.0.34 or a patched later major version. The launcher offers to install it if needed |
+| Offline portable | `-win-x64-full.exe` | Includes the runtime for offline use |
 
-The installer defaults to `%LocalAppData%\Programs\SeriTerm`. When switching from portable to installed, pin the Start menu entry again and copy the updated MCP configuration if you use it.
+All three include the Windows App SDK. Portable builds extract files on first launch and after updates. The installer defaults to `%LocalAppData%\Programs\SeriTerm`.
 
-## Features
-
-**Connection**
-
-- Port list shows friendly device names (`COM5 (USB-SERIAL CH340)`)
-- Baud rate / data bits / parity / stop bits / flow control; named presets can be saved and reused
-- Reopens the last used port at startup; reconnects automatically with exponential backoff
-
-**Receiving**
-
-- Text / HEX modes; UTF-8, GB2312 and other encodings, decoded across chunk boundaries without corruption
-- Framing by idle gap / delimiter / none, with a configurable buffer cap; output is per frame, never glued or partial
-- Read-only text editor with a configurable buffer capped at 200,000 lines; pause display with `F6` while receiving continues
-- Optional timestamps, word wrap and font size; auto-scroll pauses while you scroll up and shows the new line count
-
-**Sending**
-
-- Text / HEX with CR / LF / CRLF line endings
-- Timed sending; chunked file sending (cancellable, with progress)
-- Terminal mode: send as you type, Enter / Backspace / `Ctrl+C` pass-through, local echo
-
-**Search and copy**
-
-- `Ctrl+F` live search: match counter, next / previous, character-level highlighting
-- Bookmarked keywords in an overlay at the log's top-right corner; click to refill the search box and jump to the first match
-- Character-level selection within and across lines; `Ctrl+C` copies the selection
-
-**Log to disk**
-
-- Text log and a raw byte log (replayable into the log view), rolled over by size
-- Background asynchronous write queue; writing never blocks receiving
-
-**AI access (MCP)**
-
-- Built-in [MCP](https://modelcontextprotocol.io) server; Claude Desktop / Cursor / VS Code can read the device output
-  directly — left panel "AI 接入" → "复制客户端配置" to connect
-- `serial_wait_for_pattern` blocks until the requested text appears (first line after a reboot, `OK`, `panic`) instead of polling
-- `serial_search_frames` filters by time, cursor and direction, counts frames and occurrences separately, and reports intervals with paginated context
-- Bookmark a test run and read from that point. AI annotations highlight frames in the log. Click a sidebar entry to jump to it
-- Read-only access hides serial control and send tools by default. Tick "允许 AI 控制与发送" to enable sending. The status bar shows the current tier
-- Sends are capped at 4096 bytes per call and 3 per second, and leave an `[AI]` audit line in the log
-- Local named pipe only, current user only, no network port; see [docs/mcp.md](docs/mcp.md) (Chinese)
-
-**UI**
+## Using SeriTerm
 
 ![WinUI 3 workspace and log search with simulated data](docs/images/workspace-winui.png)
 
-- Toggle line numbers, timestamps, wrapping, HEX and auto-scroll in the left sidebar. Monitor, position, size and maximized state are restored on launch.
-- Switch between dark and light themes at runtime, with a custom title bar and a choice of solid, frosted glass, or image backgrounds.
-- Open About from Settings or press <kbd>F1</kbd> to see the version, commit, runtime, and repository links.
+| Task | How |
+| --- | --- |
+| Connect | Select a device and baud rate. Press `F5` to open or close the port. Save presets, reopen on startup or reconnect after a disconnect |
+| Receive | Display HEX or decode text with UTF-8, GB2312 and other encodings. Split frames on an idle gap or delimiter, or disable framing |
+| Send | Press `Enter` for a new line and `Ctrl+Enter` to send. Send text, HEX or files, schedule repeats or use terminal mode for individual keystrokes |
+| Review | Scroll up to stop following the latest line. Click the new data count to return. `F6` pauses the display while reception continues. The view holds up to 200,000 lines |
+| Search | Press `Ctrl+F` to find text, navigate matches and save keywords. Select across lines and press `Ctrl+C` to copy |
+| Save | `Ctrl+S` saves the current view. `Ctrl+K` clears it. Use “日志文件” to record text and raw bytes with size-based rotation or open a raw log for offline review |
+| Settings | `Ctrl+,` opens encoding, line endings, log buffer, font, theme and background settings. `Ctrl+Shift+T` toggles always on top. `F1` shows version details |
 
-## Requirements
+## AI access
 
-Windows 10 1809 or later (64-bit). The offline build includes .NET and the Windows App SDK.
-The lightweight portable build requires .NET 8.0.34 or a patched later major version. The launcher offers to install a compatible runtime if needed.
-Building from source requires the .NET 8 SDK and NuGet restore. Building the native launcher also requires
-the Visual Studio MSVC x64 toolchain.
+Enable MCP under “AI 接入 · MCP” in the sidebar. Click “复制客户端配置” and add the configuration to your AI client.
+Read-only access lets the client wait for `OK`, measure intervals between matching frames or highlight a reboot message. Click a sidebar annotation to jump to that frame.
 
-## Build and test
+Only enable “允许 AI 控制与发送” if you want the client to open or close the port, change the baud rate or send data. [MCP setup and examples (Chinese)](docs/mcp.md)
+
+## Settings and migration
+
+- All editions share `%AppData%\SeriTerm\settings.json` by default. It stores window placement, presets, up to 30 history entries (8,192 characters each) and a draft (65,536 characters).
+- To keep settings with a portable copy, create an empty `SeriTerm.portable` file next to the executable. To migrate those settings, exit SeriTerm, back up the default settings and copy `data\settings.json` into the default location.
+- After switching to the installer, pin the Start menu entry to the taskbar again and update the MCP client configuration if applicable.
+- Choose the recording directory in the sidebar. UI errors go to `%AppData%\SeriTerm\ui-errors.log`.
+
+## Development
+
+Install the .NET 8 SDK on Windows. The first build restores NuGet packages. Portable builds also require the MSVC x64 toolchain.
 
 ```powershell
 dotnet build SeriTerm.sln
-dotnet run   --project src/SeriTerm.App
-dotnet test  SeriTerm.sln
+dotnet run --project src/SeriTerm.App
+pwsh -File tools/publish.ps1       # Installer
+pwsh -File tools/publish.ps1 -All  # Installer and both portable builds
 ```
 
-Run the automated tests with `dotnet test`.
-The loopback group needs a USB-TTL adapter with TX and RX shorted and uses `COM5` by default; the port can be
-overridden without touching the source (`$env:SERITERM_LOOPBACK_PORT = 'COM3'`). On a machine without loopback
-hardware the group is skipped, not failed.
-
-The MCP path spans three processes (AI client → `--mcp-stdio` bridge → UI process). Unit tests cover the protocol and
-its guard rails; before a release, run `pwsh -File tools/mcp-smoke.ps1 -Exe <exe>` for an end-to-end pass.
-
-## Packaging
-
-```powershell
-pwsh -File tools/publish.ps1                     # installer (default)
-pwsh -File tools/publish.ps1 -All                # installer and both portable builds
-pwsh -File tools/publish.ps1 -Bootstrapper       # smaller portable build
-pwsh -File tools/publish.ps1 -SelfContained      # offline portable build
-pwsh -File tools/publish.ps1 -FrameworkDependent # framework-dependent folder (local dev)
-```
-
-The first installer build downloads and verifies the pinned Inno Setup compiler and Chinese translation.
-The portable launcher is a native exe built with
-[NativeAOT](https://learn.microsoft.com/dotnet/core/deploying/native-aot/). It extracts the WinUI 3 application and
-Windows App SDK runtime to `%LocalAppData%\SeriTerm\app\<version-fingerprint>\` on first launch and offers to install
-.NET when needed. The offline build is a self-extracting single EXE.
-
-Pushing a `v*` tag makes [release.yml](.github/workflows/release.yml) build with `-All`, check that CI passed for the same commit on main and attach all three files to the
-matching Release. The release body is taken from the corresponding section of [CHANGELOG.md](CHANGELOG.md); if that
-section is missing, the workflow fails instead of publishing.
-
-## Configuration
-
-- Settings: `%AppData%\SeriTerm\settings.json`
-- Both modes share the default settings. If you used a `SeriTerm.portable` marker, close the app, back up any existing settings, and copy `data/settings.json` to the path above.
-- Diagnostic log: `%AppData%\SeriTerm\ui-errors.log` (written only on failure)
+[Roadmap](docs/development-plan.md) · [Testing](docs/verification.md) · [Changelog](CHANGELOG.md) · [Packaging script](tools/publish.ps1) (Chinese)
 
 ## 🤝 Contributors
 
@@ -135,7 +76,3 @@ Thank you to everyone who contributes code, reports bugs, or suggests improvemen
 ## License
 
 [MIT](LICENSE)
-
-Design decisions, measured numbers and development scripts: [development spec](docs/development-plan.md) and
-[verification log](docs/verification.md). AI access (MCP) usage and tool list: [docs/mcp.md](docs/mcp.md). All three
-documents are in Chinese.

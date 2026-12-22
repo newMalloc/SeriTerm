@@ -1,81 +1,31 @@
-# AI 接入（MCP）
+# 用 MCP 读取串口日志
 
-SeriTerm 内置 [MCP](https://modelcontextprotocol.io)（Model Context Protocol）服务端。
-接上之后，Claude Desktop / Cursor / VS Code 这类 AI 客户端里的模型**能直接读到你设备的输出**，
-不必再"把日志复制粘贴给它"。
+## 连接客户端
 
-要核对某条打印的频率，可直接在 SeriTerm 内搜索历史帧并统计间隔。
-测试前先加书签，测试后从书签回溯。要等下一条新打印，可用 `serial_wait_for_pattern`。
+1. 在 SeriTerm 左栏展开「AI 接入 · MCP」，勾选「启用 MCP 服务」，点击「复制客户端配置」。
+2. 将配置添加到客户端的 MCP 设置，重启客户端。升级后刷新工具列表，程序路径改变后重新复制配置。
+3. 让客户端调用 `serial_get_status`，核对端口、波特率和权限。用 `serial_list_ports` 查看可用端口。
 
-## 怎么接
-
-1. 打开 SeriTerm，**保持窗口开着**（串口在它手里）；
-2. 在左栏「AI 接入 · MCP」启用 MCP 服务，点「复制客户端配置」；
-3. 把这段 JSON 粘进 AI 客户端的 MCP 设置（Claude Desktop 是 `claude_desktop_config.json`，
-   Cursor / VS Code 是各自的 `mcp.json`），然后重启客户端。
+使用 `mcpServers` 的客户端配置示例，实际路径以界面复制的内容为准。
 
 ```json
 {
   "mcpServers": {
     "seriterm": {
-      "command": "C:\\Users\\<你>\\AppData\\Local\\Programs\\SeriTerm\\SeriTerm.exe",
+      "command": "C:\\Users\\Alice\\AppData\\Local\\Programs\\SeriTerm\\SeriTerm.exe",
       "args": ["--mcp-stdio"]
     }
   }
 }
 ```
 
-以上为默认安装路径示例，请以「复制客户端配置」给出的路径为准。使用便携版时可将 `command` 指向启动器。
-升级后重启 MCP 客户端刷新工具清单。可执行文件路径改变时请重新复制配置。
+客户端启动 `--mcp-stdio` 进程，通过限当前用户访问的本机命名管道连接 SeriTerm 窗口，无需开放网络端口。窗口未运行时会尝试自动启动，最多等 20 秒。
 
-界面里那一栏同时会显示：服务状态、当前权限档位、已接入的客户端数量。
+**默认只读**，可查询日志、等待新帧、管理本地书签和批注。勾选「允许 AI 控制与发送」可开放[串口控制](#串口控制)。权限会随配置保存，取消勾选即可收回。
 
-## 权限只有两档
+## 查一段时间内的打印频率
 
-| 档位 | 能力 | 说明 |
-|---|---|---|
-| **只读**（默认） | 列端口、看状态、读帧、等关键词、搜历史、管理本地书签和批注 | 串口控制与发送工具不会出现在工具清单里 |
-| **完全权限** | 上面全部 + 打开/关闭串口、改波特率、发送数据 | 必须由用户在界面上勾选；状态栏会常驻显示 `MCP: 完全权限` |
-
-只读是默认档：**读错只是答复没用，写错可能把设备写进 bootloader、擦掉 Flash 或触发执行器**。
-状态栏常驻 `MCP: 完全权限`，切换权限后不必翻左栏卡片确认。
-
-完全权限下仍然有四条护栏：
-
-| 护栏 | 取值 | 为什么 |
-|---|---|---|
-| 单次长度上限 | 4096 字节 | 够发一帧协议命令；防止一口气灌几十 KB |
-| 发送速率 | 3 次/秒，突发 6 次 | 够"看日志 → 发一条 → 再看日志"，又不至于让跑偏的模型把设备刷死 |
-| 审计行 | 每次发送都在日志里留一行 `[AI] 发送 N 字节：…` | 事后能分清"哪条数据是我发的、哪条是它发的" |
-| 一键收回 | 取消勾选「允许 AI 控制与发送」 | 立即生效，无需重启 |
-
-另外，通信只走**本机命名管道，且仅当前用户可连**（`PipeOptions.CurrentUserOnly`），
-同机器上的其它用户连不上；也不需要开任何网络端口。
-
-## 工具清单
-
-| 工具 | 需要完全权限 | 干什么 |
-|---|---|---|
-| `serial_list_ports` | | 列出可用串口（含设备友好名）与当前选中项 |
-| `serial_get_status` | | 会话快照：是否已打开、端口与参数、收发字节数、编码与断帧方式、自动重连状态、权限档位、帧缓冲游标范围 |
-| `serial_read_frames` | | 按游标读帧（方向过滤、HEX/文本、字符上限），返回 `nextCursor` / `hasMore` / `evictedFrames` |
-| `serial_search_frames` | | 按时间、序号、方向搜索和统计，支持前后文分页 |
-| `serial_add_bookmark` | | 在最新游标或指定帧处添加测试书签 |
-| `serial_list_bookmarks` | | 列出本次应用会话的书签和批注，含过期状态 |
-| `serial_mark_frame` | | 用 `sessionId` 和 `seq` 标记日志帧，可带单行批注 |
-| `serial_remove_mark` | | 按 `id` 移除一条书签或批注 |
-| `serial_wait_for_pattern` | | 阻塞等到出现指定内容（文本 / 正则 / 十六进制字节），可带上下文帧，默认从现在开始等 |
-| `serial_open` | ✔ | 打开串口，参数省略时沿用界面当前设置（注意：会按设置拉 DTR/RTS，很多板子因此复位） |
-| `serial_close` | ✔ | 关闭串口 |
-| `serial_set_baud_rate` | ✔ | 保持打开的情况下改波特率（收发缓冲不清空） |
-| `serial_write` | ✔ | 发送文本 / 十六进制，可带行尾（none/cr/lf/crlf） |
-
-工具失败时按 MCP 约定返回 `isError: true`，文案前缀是机器可读的原因，
-例如 `[permission_denied]`、`[rate_limited]`、`[payload_too_large]`、`[not_connected]`、`[serial_fault]`。
-
-## 核对打印频率
-
-例如，向 `serial_search_frames` 传入以下参数，只返回统计。日期和时区请按实际采集时间填写。
+给 `serial_search_frames` 传入以下参数，按实际采集日期和时区调整时间。`limit: 0` 只返回统计。
 
 ```json
 {
@@ -87,63 +37,69 @@ SeriTerm 内置 [MCP](https://modelcontextprotocol.io)（Model Context Protocol�
 }
 ```
 
-- 时间范围包含两端，使用电脑记录的帧时间，省略时区时按电脑本地时间解析。游标范围为 `since < seq <= until`。两个范围同时提供时取交集。
-- `mode` 支持 `text`（默认）、`regex` 和 `hex`。文本和正则默认忽略大小写。方向可选 `rx`（默认）、`tx`、`system`、`all`。逐帧匹配完整内容，包含原始行尾，不拼接相邻帧。
-- `scannedFrames` 是范围内检查的帧数，`matchedFrames` 是命中帧数，`occurrences` 是各帧内不重叠匹配的总次数。同一帧打印两次只算一帧。
-- `firstTime` 和 `lastTime` 按帧序号取首末命中。至少命中两帧时，`intervals` 返回相邻命中帧的 `minMs`、`averageMs`、`maxMs`。多条打印可能在同一帧中，帧间隔只能反映电脑侧观测。时钟回拨或不同方向的成帧延迟可能产生负间隔。
-- 取样时设置 `limit=5, context=2`，每个 `hits` 元素带有 `frame`、`occurrences` 和同一筛选范围内的 `before`、`after`。每页最多 50 个命中，每侧最多 20 帧，含上下文的预算为 150 帧。
-- `hasMore=true` 时保留原条件，传回 `sessionId`、`until`，并将 `nextAfter` 传给 `after`。统计覆盖完整查询范围。续页不会纳入后来到达的帧，但旧帧仍可能被淘汰，请检查每页的 `historyTruncated`。正则或搜索超时返回 `search_timeout`，不返回部分统计。
+先看 `historyTruncated`，确认查询时段是否可能缺帧。要判断是否每秒打印一次，除了平均值，还要看最短和最长间隔。
 
-## 书签与日志定位
+| 结果 | 含义 |
+| --- | --- |
+| `scannedFrames` | 筛选范围内检查过的帧数 |
+| `matchedFrames`、`occurrences` | 同一帧中关键词出现两次，计为 1 个命中帧、2 次出现。只计不重叠的匹配 |
+| `firstTime`、`lastTime` | 按帧序号取首末命中的电脑时间 |
+| `intervals` | 至少命中两帧时返回相邻命中帧的 `minMs`、`averageMs`、`maxMs`。同帧内的多次打印没有独立时间戳，电脑时钟回拨可能产生负间隔 |
 
-1. 烧录前调用 `serial_add_bookmark`，参数为 `{"label":"烧录前"}`。默认记录当前最新游标。指定历史位置时需同时传入 `sessionId` 与 `seq`。
-2. 将返回的 `id` 作为 `bookmarkId` 传给 `serial_read_frames` 或 `serial_search_frames`，从书签**之后**开始。传入 `since` 时从两个游标中较晚的一个开始。读帧续页用 `since=nextCursor`。
-3. 找到启动打印后，调用 `serial_mark_frame`，传入结果的 `sessionId`、目标帧的 `seq` 和可选的 `label`。左栏显示「AI 书签与批注」，日志高亮对应帧。只有用户点卡片才暂停跟随并跳转。显示暂停、清空或淘汰使目标行不可见时，状态栏会提示。
-4. 用 `serial_list_bookmarks` 查看列表，`isBookmark` 区分书签和批注。点卡片右侧的 × 或调用 `serial_remove_mark` 传入 `id` 可移除标记。
+**筛选** 按帧匹配，包含原始行尾，不跨帧拼接。`mode` 可选 `text`（默认）、`regex` 或 `hex`。文本和正则默认忽略大小写，可设 `caseSensitive: true`。
+`direction` 可选 `rx`（默认）、`tx`、`system` 或 `all`。时间范围包含两端，省略时区时按本地时间解析。与游标范围 `since < seq <= until` 同时使用时取交集。
 
-标记只在当前应用进程的内存里保留，最多 100 条，每条最多 160 个 UTF-16 单元。标记操作不修改原日志，不向串口发数据。重新连接设备或更改波特率会沿用同一应用会话，切换设备时请另设书签。重新启动应用后，旧标记或旧 `sessionId` 会返回 `session_mismatch`。关联历史已淘汰时列表显示 `expired=true`，按失效书签读取会返回 `cursor_expired`。
+**查看前后文** 设 `limit: 5`、`context: 2`，每条命中返回 `frame`、`occurrences` 和筛选范围内前后各两帧（`before`、`after`）。每页最多 50 条命中，每侧最多 20 帧，且 `limit × (2 × context + 1) ≤ 150`。
 
-## 如何判断数据是否完整
+**续页** 若 `hasMore` 为真，保留筛选条件，传回 `sessionId`、`until`，将 `nextAfter` 填入 `after`。每页统计覆盖整个查询范围，无需相加。新帧不会进入续页，旧帧仍可能被淘汰。
 
-| 观察项 | 含义 |
-|---|---|
-| `sessionId` + `seq` | 稳定标识一帧。界面行号可能因换行和显示淘汰而变化 |
-| `bytes` / `originalChars` | 原始字节数和解码后的 UTF-16 长度。未请求文本时省略字符数 |
-| `textTruncated` / `hexTruncated` | 返回字段受 `maxChars` 限制，旧字段 `truncated` 表示任一字段截断。可提高至 4096 |
-| `decodeError` / `decodeErrors` | 当前编码下逐帧解码遇到异常字节，可能是编码不符或多字节字符跨帧。HEX 搜索不统计解码异常总数 |
-| `historyTruncated` / `evictedFrames` | 请求范围可能缺少已淘汰的帧 / 应用会话累计淘汰数。可用 `oldestCursor` 检查保留边界 |
-| `serial_get_status` 中的 `open`、`lastLinkError` | 当前是否打开、最近一次链路故障及时间。重连成功会清除故障。断开后仍可查已保留的历史 |
+## 跟踪一次测试
 
-单凭以上任一现象都无法确认设备或驱动丢字节。核对原始数据时要同时检查断帧设置和原始日志。
+| 时机 | 调用 |
+| --- | --- |
+| 烧录前 | `serial_add_bookmark` 传入 `{"label":"烧录前"}` 记录最新游标。指定历史位置需同时提供 `sessionId` 和 `seq` |
+| 等待新输出 | `serial_wait_for_pattern` 传入 `{"pattern":"boot","timeoutMs":10000}`。默认从调用时开始等，传 `since` 可包含之前的帧 |
+| 回看测试 | 把书签的 `id` 作为 `bookmarkId` 传给 `serial_read_frames` 或 `serial_search_frames`。从书签之后开始，同时给出 `since` 时取较晚的位置。读帧每页最多 500 帧，用 `since=nextCursor` 续读 |
+| 标出关键帧 | `serial_mark_frame` 传入 `sessionId`、`seq` 和可选的 `label`。日志高亮该帧，点击左栏「AI 书签与批注」中的条目才跳转。目标行不可见时，状态栏会提示 |
+| 整理标记 | `serial_list_bookmarks` 列出所有标记，`isBookmark` 区分书签和批注。点击 × 或向 `serial_remove_mark` 传入 `id` 删除 |
 
-## 工作原理
+书签和批注只存在本次应用会话中，合计最多 100 条，每条最多 160 个 UTF-16 代码单元。添加和删除标记均不改原日志，也不向串口发送数据。重连、改波特率或切换设备会沿用同一会话，换设备时建议另加书签。
 
-```
-AI 客户端 ──stdio──▶ SeriTerm.exe --mcp-stdio ──命名管道──▶ SeriTerm.exe（界面进程，持有串口）
-```
+## 数据完整性
 
-为什么是两个进程：MCP 客户端要求 server 用 **stdio** 说话，而 stdio 只属于它自己拉起的那个子进程。
-界面进程同时拿着串口、还要给人看日志，不能走 stdio；所以对外只暴露一个"桥"：
+MCP 独立保留最近 **20,000 帧或 16 MiB** 的数据，先达到任一上限就开始淘汰。暂停、清空显示或断开串口后仍能查询已保留的帧。手动打开的日志文件不进入 MCP 历史。
 
-- `--mcp-stdio` 模式下的 exe **不建窗口**，只把每条 MCP 请求转成一次管道往返；
-- 界面进程监听命名管道 `SeriTerm.Mcp.<用户标识短哈希>`，一次连接处理一个请求；
-- 桥在启动时先探一次；界面没开就**把界面拉起来**（最多等 20 秒），不用你手动先去点图标。
+| 字段 | 如何判断 |
+| --- | --- |
+| `sessionId` + `seq` | 唯一定位一帧。重启应用后会话改变，界面行号不能代替帧序号 |
+| `bytes`、`originalChars` | 原始字节数、解码后的 UTF-16 长度。未请求文本时省略字符数 |
+| `textTruncated`、`hexTruncated` | 返回的预览超过 `maxChars`（默认 512，上限 4096），不影响匹配。`truncated` 表示任一字段截断 |
+| `decodeError`、`decodeErrors` | 单帧解码异常及异常帧数。检查编码、多字节字符是否跨帧。HEX 搜索省略异常总数 |
+| `historyTruncated`、`evictedFrames` | 查询范围可能缺帧、会话累计淘汰帧数。用 `oldestCursor` 查看最早保留位置 |
+| `open`、`lastLinkError` | 用 `serial_get_status` 查看连接状态和最近的链路故障。重连成功后故障会清除 |
 
-AI 读取独立的帧缓冲（默认 2 万帧 / 16 MiB）。暂停或清空界面显示不清除此缓冲，手动导入的离线日志也不会进入缓冲。
+预览截断、解码异常和历史淘汰都不能单独证明串口丢字节。排查时对照原始字节日志、断帧设置和链路状态。
 
-## 排障
+## 串口控制
 
-| 现象 | 原因与处理 |
-|---|---|
-| 工具调用返回 `[not_connected]` | 界面进程没在运行（或被别的用户账户运行着）。启动 SeriTerm 后重试 |
-| 工具清单里没有 `serial_write` | 当前是只读档。需要发送时在界面上勾「允许 AI 控制与发送」 |
-| 返回 `[permission_denied]` | 客户端缓存了旧工具清单，或权限刚被收回。让用户确认权限档位后重试 |
-| 界面里显示「MCP 服务启动失败」 | 管道名被别的进程占用（同一账户跑了第二个实例）。关掉多余的实例 |
-| 想手工看协议 | `SeriTerm.exe --mcp-stdio`，然后按行喂 JSON-RPC（如 `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`） |
+以下四个工具仅在完全权限下可用，共享每秒 3 次、突发 6 次的限额。
 
-发版前建议跑一次冒烟脚本（它会真的拉起桥、走完 initialize → tools/list → 打开 → 发送 → 等关键词）：
+- `serial_open` 沿用界面未被参数覆盖的设置。打开时 DTR/RTS 的变化可能令设备复位。
+- `serial_close` 关闭当前串口。
+- `serial_set_baud_rate` 在串口打开时修改波特率，保留收发缓冲。
+- `serial_write` 发送文本或 HEX，可指定行尾 `none`、`cr`、`lf`、`crlf`。单次最多 4096 字节，日志用 `[AI]` 标记发送记录。
 
-```powershell
-pwsh -File tools/mcp-smoke.ps1 -Exe src/SeriTerm.App/bin/Debug/net8.0-windows10.0.17763.0/SeriTerm.exe
-pwsh -File tools/mcp-smoke.ps1 -Exe <同一个 exe> -ExpectFullPermission   # 完全权限档下
-```
+## 常见错误
+
+工具失败时返回 `isError: true`，错误文本以原因代码开头。
+
+| 代码 | 处理 |
+| --- | --- |
+| `not_connected` | 确认同一 Windows 用户下的 SeriTerm 已启用 MCP。服务启动失败时检查是否有多个实例 |
+| `permission_denied` | 核对界面权限，刷新客户端工具列表 |
+| `session_mismatch`、`cursor_expired` | 前者需重新获取会话，后者表示历史已淘汰。检查书签的 `expired`，重新选择有效范围 |
+| `search_timeout` | 缩小查询范围或简化正则。超时不返回部分统计 |
+| `rate_limited`、`payload_too_large` | 降低调用频率或缩短单次发送内容 |
+| `serial_fault` | 检查端口、参数和设备连接 |
+
+[完整参数定义](../src/SeriTerm.Core/Mcp/McpToolCatalog.cs) · [端到端验证](verification.md#mcp-端到端验证)
